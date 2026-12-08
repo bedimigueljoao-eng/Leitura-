@@ -1,0 +1,373 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.data.local.CronoLivroDatabase
+import com.example.data.local.LibraryRepository
+import com.example.data.reader.BookFileImporter
+import com.example.ui.screens.BookDetailScreen
+import com.example.ui.screens.NotesScreen
+import com.example.ui.screens.ReaderScreen
+import com.example.ui.screens.ShelfScreen
+import com.example.ui.screens.StatsScreen
+import com.example.ui.theme.CronoLivroTheme
+import com.example.ui.viewmodel.ImportEvent
+import com.example.ui.viewmodel.LibraryViewModel
+import com.example.ui.viewmodel.ReaderViewModel
+import kotlinx.coroutines.launch
+
+private object Routes {
+    const val SHELF = "shelf"
+    const val NOTES = "notes"
+    const val STATS = "stats"
+    const val BOOK_DETAIL = "book_detail/{bookId}"
+    const val READER = "reader/{bookId}?page={page}"
+
+    fun bookDetail(bookId: Long) = "book_detail/$bookId"
+    fun reader(bookId: Long, overridePage: Int? = null): String {
+        return if (overridePage != null) {
+            "reader/$bookId?page=$overridePage"
+        } else {
+            "reader/$bookId"
+        }
+    }
+}
+
+private data class TopLevelTab(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+)
+
+private val TOP_LEVEL_TABS = listOf(
+    TopLevelTab(
+        route = Routes.SHELF,
+        label = "Estante",
+        selectedIcon = Icons.AutoMirrored.Filled.MenuBook,
+        unselectedIcon = Icons.AutoMirrored.Outlined.MenuBook,
+        testTag = "nav_tab_shelf"
+    ),
+    TopLevelTab(
+        route = Routes.NOTES,
+        label = "Apanhados",
+        selectedIcon = Icons.Filled.Bookmarks,
+        unselectedIcon = Icons.Outlined.Bookmarks,
+        testTag = "nav_tab_notes"
+    ),
+    TopLevelTab(
+        route = Routes.STATS,
+        label = "Tempo",
+        selectedIcon = Icons.Filled.Schedule,
+        unselectedIcon = Icons.Outlined.Schedule,
+        testTag = "nav_tab_stats"
+    )
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            CronoLivroTheme {
+                CronoLivroApp()
+            }
+        }
+    }
+}
+
+@Composable
+fun CronoLivroApp() {
+    val context = LocalContext.current
+    val repository = remember(context) {
+        val db = CronoLivroDatabase.getInstance(context)
+        LibraryRepository(db.bookDao(), BookFileImporter(context))
+    }
+    val libraryViewModel: LibraryViewModel = viewModel(
+        factory = LibraryViewModel.Factory(repository)
+    )
+
+    val books by libraryViewModel.books.collectAsStateWithLifecycle()
+    val totalReadingSeconds by libraryViewModel.totalReadingSeconds.collectAsStateWithLifecycle()
+    val allNotes by libraryViewModel.allNotes.collectAsStateWithLifecycle()
+    val statsState by libraryViewModel.statsState.collectAsStateWithLifecycle()
+    val isImporting by libraryViewModel.isImporting.collectAsStateWithLifecycle()
+
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val showTopLevelNav = currentRoute in setOf(Routes.SHELF, Routes.NOTES, Routes.STATS)
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    val bookPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            libraryViewModel.importBook(uri)
+        }
+    }
+
+    LaunchedEffect(libraryViewModel) {
+        libraryViewModel.importEvents.collect { event ->
+            when (event) {
+                is ImportEvent.Success -> {
+                    snackbarHostState.showSnackbar("Livro guardado: ${event.book.title}")
+                }
+                is ImportEvent.Error -> {
+                    snackbarHostState.showSnackbar(event.message)
+                }
+            }
+        }
+    }
+
+    val openPicker = {
+        bookPickerLauncher.launch(
+            arrayOf(
+                "application/pdf",
+                "application/epub+zip",
+                "text/plain",
+                "application/octet-stream"
+            )
+        )
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavigationRail = maxWidth >= 600.dp
+
+        Scaffold(
+            contentWindowInsets = if (showTopLevelNav) WindowInsets.safeDrawing else WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                if (showTopLevelNav && !useNavigationRail) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.navigationBarsPadding()
+                    ) {
+                        TOP_LEVEL_TABS.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
+                                },
+                                label = { Text(tab.label) },
+                                modifier = Modifier.testTag(tab.testTag)
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (showTopLevelNav && useNavigationRail) {
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                        TOP_LEVEL_TABS.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
+                                },
+                                label = { Text(tab.label) },
+                                modifier = Modifier.testTag(tab.testTag)
+                            )
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f)) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = Routes.SHELF
+                    ) {
+                        composable(Routes.SHELF) {
+                            ShelfScreen(
+                                books = books,
+                                totalReadingSeconds = totalReadingSeconds,
+                                isImporting = isImporting,
+                                onImportBookClick = openPicker,
+                                onOpenReader = { bookId ->
+                                    navController.navigate(Routes.reader(bookId))
+                                },
+                                onOpenBookDetail = { bookId ->
+                                    navController.navigate(Routes.bookDetail(bookId))
+                                },
+                                onUpdateBookMetadata = { id, title, author ->
+                                    libraryViewModel.updateBookMetadata(id, title, author)
+                                },
+                                onDeleteBook = { book ->
+                                    libraryViewModel.deleteBook(book)
+                                }
+                            )
+                        }
+
+                        composable(Routes.NOTES) {
+                            NotesScreen(
+                                notesWithBook = allNotes,
+                                books = books,
+                                onOpenReaderAtPage = { bookId, pageZeroBased ->
+                                    navController.navigate(Routes.reader(bookId, pageZeroBased))
+                                },
+                                onUpdateNote = { id, quoted, personal, color ->
+                                    libraryViewModel.updateNote(id, quoted, personal, color)
+                                },
+                                onDeleteNote = { id ->
+                                    libraryViewModel.deleteNote(id)
+                                },
+                                onShowMessage = { msg ->
+                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                }
+                            )
+                        }
+
+                        composable(Routes.STATS) {
+                            StatsScreen(stats = statsState)
+                        }
+
+                        composable(
+                            route = Routes.BOOK_DETAIL,
+                            arguments = listOf(navArgument("bookId") { type = NavType.LongType })
+                        ) { entry ->
+                            val bookId = entry.arguments?.getLong("bookId") ?: 0L
+                            val book by repository.observeBookById(bookId)
+                                .collectAsStateWithLifecycle(initialValue = null)
+                            val notes by repository.observeNotesForBook(bookId)
+                                .collectAsStateWithLifecycle(initialValue = emptyList())
+                            val sessions by repository.observeSessionsForBook(bookId)
+                                .collectAsStateWithLifecycle(initialValue = emptyList())
+
+                            BookDetailScreen(
+                                book = book,
+                                notes = notes,
+                                sessions = sessions,
+                                onBack = { navController.popBackStack() },
+                                onOpenReader = { id ->
+                                    navController.navigate(Routes.reader(id))
+                                },
+                                onOpenReaderAtPage = { id, pageZeroBased ->
+                                    navController.navigate(Routes.reader(id, pageZeroBased))
+                                },
+                                onAddNote = { pageNumber, quoted, personal, color ->
+                                    scope.launch {
+                                        repository.addNote(bookId, pageNumber, quoted, personal, color)
+                                    }
+                                },
+                                onUpdateNote = { noteId, quoted, personal, color ->
+                                    libraryViewModel.updateNote(noteId, quoted, personal, color)
+                                },
+                                onDeleteNote = { noteId ->
+                                    libraryViewModel.deleteNote(noteId)
+                                }
+                            )
+                        }
+
+                        composable(
+                            route = Routes.READER,
+                            arguments = listOf(
+                                navArgument("bookId") { type = NavType.LongType },
+                                navArgument("page") {
+                                    type = NavType.IntType
+                                    defaultValue = -1
+                                }
+                            )
+                        ) { entry ->
+                            val bookId = entry.arguments?.getLong("bookId") ?: 0L
+                            val pageArg = entry.arguments?.getInt("page") ?: -1
+                            val overridePage = if (pageArg >= 0) pageArg else null
+
+                            val readerViewModel: ReaderViewModel = viewModel(
+                                key = "reader_$bookId",
+                                factory = ReaderViewModel.Factory(bookId, repository)
+                            )
+
+                            ReaderScreen(
+                                viewModel = readerViewModel,
+                                initialOverridePage = overridePage,
+                                onNavigateBack = { navController.popBackStack() }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

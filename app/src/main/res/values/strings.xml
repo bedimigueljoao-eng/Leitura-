@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">CronoLivro</string>
+    <string name="nav_shelf">Estante</string>
+    <string name="nav_notes">Apanhados</string>
+    <string name="nav_stats">Tempo</string>
+    <string name="import_book">Adicionar livro</string>
+    <string name="continue_reading">Continuar leitura</string>
+    <string name="save_note">Guardar apanhado</string>
+</resources>

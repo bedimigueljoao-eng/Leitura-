@@ -1,0 +1,6 @@
+{
+  "name": "CronoLivro",
+  "description": "Leitor de livros com cronômetro automático de leitura, progresso por página e caderno de apanhados.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
