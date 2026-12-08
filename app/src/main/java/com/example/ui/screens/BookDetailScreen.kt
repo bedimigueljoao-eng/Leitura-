@@ -74,6 +74,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun BookDetailScreen(
     book: BookEntity?,
+    totalReadingSecondsAllBooks: Long,
     notes: List<BookNoteEntity>,
     sessions: List<ReadingSessionEntity>,
     onBack: () -> Unit,
@@ -198,23 +199,23 @@ fun BookDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 MetricTile(
-                                    label = "Tempo lido",
+                                    label = "Neste livro",
                                     value = TimeFormatters.formatHumanDuration(book.totalReadingSeconds),
                                     modifier = Modifier.weight(1f)
                                 )
                                 MetricTile(
+                                    label = "No geral",
+                                    value = TimeFormatters.formatHumanDuration(totalReadingSecondsAllBooks),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                MetricTile(
                                     label = "Lidas",
-                                    value = "${book.pagesReadCount} págs.",
+                                    value = "${book.pagesReadCount}",
                                     modifier = Modifier.weight(1f)
                                 )
                                 MetricTile(
                                     label = "Faltam",
-                                    value = "${book.pagesRemainingCount} págs.",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                MetricTile(
-                                    label = "Progresso",
-                                    value = "${book.progressPercent}%",
+                                    value = "${book.pagesRemainingCount} (${book.progressPercent}%)",
                                     modifier = Modifier.weight(1f)
                                 )
                             }

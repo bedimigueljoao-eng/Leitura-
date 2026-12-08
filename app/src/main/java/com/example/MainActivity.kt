@@ -317,6 +317,7 @@ fun CronoLivroApp() {
 
                             BookDetailScreen(
                                 book = book,
+                                totalReadingSecondsAllBooks = totalReadingSeconds,
                                 notes = notes,
                                 sessions = sessions,
                                 onBack = { navController.popBackStack() },

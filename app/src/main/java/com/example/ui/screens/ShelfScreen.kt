@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -69,6 +70,8 @@ import com.example.data.local.BookEntity
 import com.example.ui.components.BookCoverThumbnail
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.PlayfairDisplayFamily
+import com.example.ui.theme.TerracottaDark
+import com.example.ui.theme.TerracottaPrimary
 import com.example.util.TimeFormatters
 
 private enum class ShelfFilter(val label: String) {
@@ -169,6 +172,7 @@ fun ShelfScreen(
             item {
                 GlobalTimeBanner(
                     totalReadingSeconds = totalReadingSeconds,
+                    totalPagesRead = books.sumOf { it.pagesReadCount },
                     booksCount = books.size,
                     completedCount = books.count { it.isCompleted }
                 )
@@ -293,22 +297,22 @@ fun ShelfScreen(
 @Composable
 private fun GlobalTimeBanner(
     totalReadingSeconds: Long,
+    totalPagesRead: Int,
     booksCount: Int,
     completedCount: Int
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+        shadowElevation = 4.dp
     ) {
         Box(
             modifier = Modifier
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                            TerracottaPrimary,
+                            TerracottaDark
                         )
                     )
                 )
@@ -327,40 +331,40 @@ private fun GlobalTimeBanner(
                         Icon(
                             imageVector = Icons.Default.Schedule,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = Color(0xFFFFE3B3),
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "TEMPO TOTAL DE LEITURA",
+                            text = "TEMPO JÁ LIDO NO GERAL",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = Color(0xFFFFE3B3),
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Text(
                         text = TimeFormatters.formatHumanDuration(totalReadingSeconds),
                         fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 26.sp,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 28.sp,
+                        color = Color.White
                     )
                     Text(
-                        text = "$booksCount ${if (booksCount == 1) "livro na estante" else "livros na estante"} • $completedCount ${if (completedCount == 1) "concluído" else "concluídos"}",
+                        text = "$totalPagesRead págs. lidas • $booksCount ${if (booksCount == 1) "livro" else "livros"} • $completedCount ${if (completedCount == 1) "concluído" else "concluídos"}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        color = Color.White.copy(alpha = 0.92f)
                     )
                 }
 
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    color = Color.White.copy(alpha = 0.18f),
                     modifier = Modifier.size(52.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = Color.White,
                             modifier = Modifier.size(26.dp)
                         )
                     }

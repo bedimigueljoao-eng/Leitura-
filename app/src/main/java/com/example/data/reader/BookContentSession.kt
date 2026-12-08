@@ -61,7 +61,7 @@ class BookContentSession(
             val renderer = pdfRenderer ?: return@withLock null
             if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withLock null
             renderer.openPage(pageIndex).use { page ->
-                val width = targetWidthPx.coerceIn(600, 2200)
+                val width = (targetWidthPx * 1.75f).toInt().coerceIn(1200, 2800)
                 val aspect = page.height.toFloat() / page.width.toFloat().coerceAtLeast(1f)
                 val height = (width * aspect).toInt().coerceAtLeast(1)
                 val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)

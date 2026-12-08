@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -36,6 +37,7 @@ data class ReaderUiState(
     val manuallyPaused: Boolean = false,
     val currentSessionSeconds: Long = 0L,
     val bookTotalSecondsAtStart: Long = 0L,
+    val globalTotalSecondsAtStart: Long = 0L,
     val fontSizeSp: Int = 18,
     val themeMode: ReaderThemeMode = ReaderThemeMode.PAPER,
     val extractedPdfText: String? = null,
@@ -43,6 +45,9 @@ data class ReaderUiState(
 ) {
     val liveBookTotalSeconds: Long
         get() = bookTotalSecondsAtStart + currentSessionSeconds
+
+    val liveGlobalTotalSeconds: Long
+        get() = globalTotalSecondsAtStart + currentSessionSeconds
 }
 
 class ReaderViewModel(
@@ -79,6 +84,7 @@ class ReaderViewModel(
                 return@launch
             }
 
+            val globalTotal = repository.totalReadingSeconds.first()
             val session = BookContentSession(File(book.filePath), book.format)
             val opened = session.open()
             if (!opened) {
@@ -105,6 +111,7 @@ class ReaderViewModel(
                     currentPageIndex = restoredPage,
                     totalPages = total,
                     bookTotalSecondsAtStart = book.totalReadingSeconds,
+                    globalTotalSecondsAtStart = globalTotal.coerceAtLeast(book.totalReadingSeconds),
                     errorMessage = null
                 )
             }

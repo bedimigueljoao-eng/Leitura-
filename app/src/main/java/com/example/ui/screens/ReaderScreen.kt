@@ -78,6 +78,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -435,10 +436,12 @@ private fun ReaderTopBar(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Total livro: ${TimeFormatters.formatHumanDuration(uiState.liveBookTotalSeconds)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = inkColor.copy(alpha = 0.68f),
-                    maxLines = 1
+                    text = "Livro: ${TimeFormatters.formatStopwatch(uiState.liveBookTotalSeconds)} • Geral: ${TimeFormatters.formatStopwatch(uiState.liveGlobalTotalSeconds)}",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 11.sp,
+                    color = inkColor.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -639,6 +642,7 @@ private fun PdfPageView(
                 bitmap = currentBmp.asImageBitmap(),
                 contentDescription = "Página ${pageIndex + 1}",
                 contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.High,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -714,9 +718,9 @@ private fun ReaderBottomBar(
                             color = inkColor
                         )
                         Text(
-                            text = if (remaining == 0) "Última página" else "Faltam $remaining págs.",
+                            text = if (remaining == 0) "Livro concluído ($pageOneBased lidas)" else "$pageOneBased lidas • Faltam $remaining págs.",
                             style = MaterialTheme.typography.labelSmall,
-                            color = inkColor.copy(alpha = 0.68f)
+                            color = inkColor.copy(alpha = 0.78f)
                         )
                     }
                     IconButton(

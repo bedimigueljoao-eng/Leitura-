@@ -2,25 +2,26 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Light Palette ("Papel & Âmbar")
-val IvoryBackground = Color(0xFFFAF7F2)
+// Light Palette ("Papel & Âmbar" — High-contrast editorial)
+val IvoryBackground = Color(0xFFF8F4EC)
 val IvorySurface = Color(0xFFFFFFFF)
-val IvorySurfaceVariant = Color(0xFFF1EAE0)
-val WarmOutline = Color(0xFFE0D6C8)
-val EspressoInk = Color(0xFF1E1916)
-val MutedInk = Color(0xFF6B6058)
+val IvorySurfaceVariant = Color(0xFFEDE4D6)
+val WarmOutline = Color(0xFFD5C8B5)
+val EspressoInk = Color(0xFF17120F)
+val MutedInk = Color(0xFF544942)
 
-val TerracottaPrimary = Color(0xFFB8532A)
-val TerracottaContainer = Color(0xFFFBE2D6)
-val OnTerracottaContainer = Color(0xFF4A1804)
+val TerracottaPrimary = Color(0xFFB5481E)
+val TerracottaDark = Color(0xFF8C3110)
+val TerracottaContainer = Color(0xFFFAD9CA)
+val OnTerracottaContainer = Color(0xFF3E1202)
 
-val SageSecondary = Color(0xFF3E6B58)
-val SageContainer = Color(0xFFDCEEE5)
-val OnSageContainer = Color(0xFF103326)
+val SageSecondary = Color(0xFF2F5E4B)
+val SageContainer = Color(0xFFD2E9DD)
+val OnSageContainer = Color(0xFF0C2B1F)
 
-val BrassTertiary = Color(0xFF9E6E29)
-val BrassContainer = Color(0xFFF8E8CE)
-val OnBrassContainer = Color(0xFF3D2705)
+val BrassTertiary = Color(0xFF91611E)
+val BrassContainer = Color(0xFFF5E1BE)
+val OnBrassContainer = Color(0xFF331F03)
 
 // Dark Palette ("Noite & Brasa")
 val NightBackground = Color(0xFF14110F)
