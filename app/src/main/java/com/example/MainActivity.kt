@@ -265,6 +265,15 @@ fun CronoLivroApp() {
                                 totalReadingSeconds = totalReadingSeconds,
                                 isImporting = isImporting,
                                 onImportBookClick = openPicker,
+                                onOpenStats = {
+                                    navController.navigate(Routes.STATS) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
                                 onOpenReader = { bookId ->
                                     navController.navigate(Routes.reader(bookId))
                                 },

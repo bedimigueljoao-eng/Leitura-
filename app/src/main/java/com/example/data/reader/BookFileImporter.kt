@@ -52,27 +52,35 @@ class BookFileImporter(private val context: Context) {
             var resolvedAuthor = "Autor local"
             var totalPages = 1
 
-            when (format) {
-                "PDF" -> {
-                    val pfd = ParcelFileDescriptor.open(targetFile, ParcelFileDescriptor.MODE_READ_ONLY)
-                    pfd.use {
-                        PdfRenderer(it).use { renderer ->
-                            totalPages = renderer.pageCount.coerceAtLeast(1)
+            try {
+                when (format) {
+                    "PDF" -> {
+                        val pfd = ParcelFileDescriptor.open(targetFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                        pfd.use {
+                            PdfRenderer(it).use { renderer ->
+                                totalPages = renderer.pageCount.coerceAtLeast(1)
+                            }
                         }
+                        resolvedAuthor = "Documento PDF"
                     }
-                    resolvedAuthor = "Documento PDF"
+                    "EPUB" -> {
+                        val parsed = EpubParser.parse(targetFile)
+                        resolvedTitle = parsed.title ?: baseTitle
+                        resolvedAuthor = parsed.author ?: "Livro EPUB"
+                        totalPages = parsed.pages.size.coerceAtLeast(1)
+                    }
+                    else -> {
+                        val pages = TextBookParser.loadPages(targetFile)
+                        totalPages = pages.size.coerceAtLeast(1)
+                        resolvedAuthor = "Texto"
+                    }
                 }
-                "EPUB" -> {
-                    val parsed = EpubParser.parse(targetFile)
-                    resolvedTitle = parsed.title ?: baseTitle
-                    resolvedAuthor = parsed.author ?: "Livro EPUB"
-                    totalPages = parsed.pages.size.coerceAtLeast(1)
-                }
-                else -> {
-                    val pages = TextBookParser.loadPages(targetFile)
-                    totalPages = pages.size.coerceAtLeast(1)
-                    resolvedAuthor = "Texto"
-                }
+            } catch (_: SecurityException) {
+                targetFile.delete()
+                error("Este ficheiro PDF está protegido por palavra-passe e não pode ser aberto.")
+            } catch (t: Throwable) {
+                targetFile.delete()
+                throw IllegalStateException("Não foi possível ler este ficheiro ($format). Verifique se não está corrompido.", t)
             }
 
             val accentIndex = abs(resolvedTitle.hashCode()) % BookCoverPalette.size

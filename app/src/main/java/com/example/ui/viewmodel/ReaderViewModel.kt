@@ -8,7 +8,10 @@ import com.example.data.local.BookEntity
 import com.example.data.local.BookNoteEntity
 import com.example.data.local.LibraryRepository
 import com.example.data.reader.BookContentSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -64,8 +67,10 @@ class ReaderViewModel(
     val liveBook: StateFlow<BookEntity?> = repository.observeBookById(bookId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var contentSession: BookContentSession? = null
     private var timerJob: Job? = null
+    private var pdfTextJob: Job? = null
     private var sessionStartedAtMillis: Long = System.currentTimeMillis()
     private var sessionStartPage: Int = 0
     private var uncommittedSeconds: Long = 0L
@@ -92,7 +97,7 @@ class ReaderViewModel(
                     it.copy(
                         isLoading = false,
                         book = book,
-                        errorMessage = "O ficheiro deste livro já não está disponível."
+                        errorMessage = "Não foi possível abrir este livro (pode estar protegido por palavra-passe ou corrompido)."
                     )
                 }
                 return@launch
@@ -164,6 +169,10 @@ class ReaderViewModel(
                 _uiState.update {
                     it.copy(currentSessionSeconds = it.currentSessionSeconds + 1L)
                 }
+                // Checkpoint every 15 seconds so progress is saved even if killed
+                if (uncommittedSeconds >= 15L) {
+                    flushSessionProgress()
+                }
             }
         }
     }
@@ -172,23 +181,26 @@ class ReaderViewModel(
         val state = _uiState.value
         val book = state.book ?: return
         val secondsToSave = uncommittedSeconds
+        if (secondsToSave <= 0L) return
         uncommittedSeconds = 0L
 
         val pageToSave = state.currentPageIndex
         val startPageToSave = sessionStartPage
         val startedAt = sessionStartedAtMillis
 
-        viewModelScope.launch {
-            repository.saveReadingSession(
-                bookId = book.id,
-                currentPage = pageToSave,
-                sessionStartPage = startPageToSave,
-                sessionStartedAtMillis = startedAt,
-                elapsedSeconds = secondsToSave
-            )
-            // Reset anchor for next resumed segment
-            sessionStartedAtMillis = System.currentTimeMillis()
-            sessionStartPage = pageToSave
+        sessionStartedAtMillis = System.currentTimeMillis()
+        sessionStartPage = pageToSave
+
+        persistenceScope.launch {
+            runCatching {
+                repository.saveReadingSession(
+                    bookId = book.id,
+                    currentPage = pageToSave,
+                    sessionStartPage = startPageToSave,
+                    sessionStartedAtMillis = startedAt,
+                    elapsedSeconds = secondsToSave
+                )
+            }
         }
     }
 
@@ -216,9 +228,9 @@ class ReaderViewModel(
         return contentSession?.renderPdfPage(pageIndex, widthPx)
     }
 
-    fun loadSelectableTextForCurrentPdfPage() {
-        val pageIndex = _uiState.value.currentPageIndex
-        viewModelScope.launch {
+    fun loadSelectableTextForCurrentPdfPage(pageIndex: Int = _uiState.value.currentPageIndex) {
+        pdfTextJob?.cancel()
+        pdfTextJob = viewModelScope.launch {
             _uiState.update { it.copy(isExtractingPdfText = true) }
             val text = contentSession?.extractPdfPageText(pageIndex).orEmpty()
             _uiState.update {

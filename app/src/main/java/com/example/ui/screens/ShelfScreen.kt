@@ -86,6 +86,7 @@ fun ShelfScreen(
     totalReadingSeconds: Long,
     isImporting: Boolean,
     onImportBookClick: () -> Unit,
+    onOpenStats: () -> Unit,
     onOpenReader: (Long) -> Unit,
     onOpenBookDetail: (Long) -> Unit,
     onUpdateBookMetadata: (Long, String, String) -> Unit,
@@ -168,13 +169,14 @@ fun ShelfScreen(
                 }
             }
 
-            // Global Reading Time Card
+            // Global Reading Time Card (clickable -> Tempo tab)
             item {
                 GlobalTimeBanner(
                     totalReadingSeconds = totalReadingSeconds,
                     totalPagesRead = books.sumOf { it.pagesReadCount },
                     booksCount = books.size,
-                    completedCount = books.count { it.isCompleted }
+                    completedCount = books.count { it.isCompleted },
+                    onClick = onOpenStats
                 )
             }
 
@@ -299,10 +301,15 @@ private fun GlobalTimeBanner(
     totalReadingSeconds: Long,
     totalPagesRead: Int,
     booksCount: Int,
-    completedCount: Int
+    completedCount: Int,
+    onClick: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onClick)
+            .testTag("global_time_banner"),
         shape = MaterialTheme.shapes.large,
         shadowElevation = 4.dp
     ) {

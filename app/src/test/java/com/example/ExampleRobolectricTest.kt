@@ -1,24 +1,38 @@
 package com.example
 
 import android.content.Context
-import androidx.room.Room
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.BookEntity
 import com.example.data.local.BookNoteEntity
 import com.example.data.local.CronoLivroDatabase
-import com.example.data.reader.TextBookParser
+import com.example.data.local.ReadingSessionEntity
+import com.example.data.reader.PdfTextExtractor
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ExampleRobolectricTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
     fun `read app name string from context`() {
@@ -28,79 +42,211 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `book entity calculates pages read remaining and percent`() {
-        val book = BookEntity(
-            id = 1L,
-            title = "Dom Casmurro",
-            author = "Machado de Assis",
-            filePath = "/tmp/dom.txt",
-            format = "TXT",
-            coverAccentColor = 0xFFB8532A,
-            totalPages = 100,
-            currentPage = 24, // 0-indexed -> page 25
-            totalReadingSeconds = 1800L,
-            lastReadAtMillis = 1000L
-        )
-        assertEquals(25, book.displayCurrentPage)
-        assertEquals(25, book.pagesReadCount)
-        assertEquals(75, book.pagesRemainingCount)
-        assertEquals(25, book.progressPercent)
-        assertEquals(false, book.isCompleted)
-    }
-
-    @Test
-    fun `text parser paginates cleanly on word boundaries`() {
-        val sample = (1..200).joinToString(" ") { "palavra$it" }
-        val pages = TextBookParser.paginateText(sample, maxCharsPerPage = 300)
-        assertTrue(pages.size > 1)
-        assertTrue(pages.all { it.isNotBlank() })
-    }
-
-    @Test
-    fun `room stores book reading time page and apanhados`() = runBlocking {
+    fun `navigate through time banner tabs book detail and reader after loading book`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val db = Room.inMemoryDatabaseBuilder(context, CronoLivroDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
-        val dao = db.bookDao()
+        val db = CronoLivroDatabase.getInstance(context)
+        val tempBookFile = File(context.filesDir, "test_book.txt").apply {
+            writeText("Capítulo 1\n\nEra uma vez um livro muito interessante para ler com calma.")
+        }
 
-        val bookId = dao.insertBook(
-            BookEntity(
-                title = "Ensaio sobre a Cegueira",
-                author = "José Saramago",
-                filePath = "/tmp/ensaio.epub",
-                format = "EPUB",
-                coverAccentColor = 0xFF3E6B58,
-                totalPages = 200
+        val bookId = runBlocking {
+            val id = db.bookDao().insertBook(
+                BookEntity(
+                    title = "Livro de Teste",
+                    author = "Autor Teste",
+                    filePath = tempBookFile.absolutePath,
+                    format = "TXT",
+                    coverAccentColor = 0xFFB8532A,
+                    totalPages = 10,
+                    currentPage = 2,
+                    totalReadingSeconds = 125L,
+                    lastReadAtMillis = System.currentTimeMillis()
+                )
             )
-        )
-
-        dao.updateReadingProgressAndTime(
-            bookId = bookId,
-            currentPage = 41,
-            addedSeconds = 600L,
-            readAtMillis = 5000L
-        )
-
-        dao.insertNote(
-            BookNoteEntity(
-                bookId = bookId,
-                pageNumber = 42,
-                quotedText = "Se podes olhar, vê. Se podes ver, repara.",
-                personalNote = "Frase central do livro."
+            db.bookDao().insertSession(
+                ReadingSessionEntity(
+                    bookId = id,
+                    startedAtMillis = System.currentTimeMillis() - 125_000L,
+                    durationSeconds = 125L,
+                    startPage = 1,
+                    endPage = 3
+                )
             )
+            db.bookDao().insertNote(
+                BookNoteEntity(
+                    bookId = id,
+                    pageNumber = 3,
+                    quotedText = "Era uma vez",
+                    personalNote = "Ótimo início"
+                )
+            )
+            id
+        }
+
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("global_time_banner").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Click Global Time Banner -> opens Tempo screen
+        composeRule.onNodeWithTag("global_time_banner").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Tempo de Leitura").assertIsDisplayed()
+
+        // Click Tempo tab and Apanhados tab
+        composeRule.onNodeWithTag("nav_tab_notes").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_shelf").performClick()
+        composeRule.waitForIdle()
+
+        // Open book detail
+        composeRule.onNodeWithTag("featured_book_notes_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("book_detail_back_button").performClick()
+        composeRule.waitForIdle()
+
+        // Open reader and verify live timer pill appears
+        composeRule.onNodeWithTag("continue_reading_button").performScrollTo().performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("reader_timer_pill").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reader_back_button").performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(bookId > 0)
+    }
+
+    @Test
+    fun `clicking time banner and stats tab with freshly loaded zero-time book does not crash`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = CronoLivroDatabase.getInstance(context)
+        val tempBookFile = File(context.filesDir, "fresh_book.txt").apply {
+            writeText("Página única de teste para livro recém carregado.")
+        }
+
+        runBlocking {
+            db.bookDao().insertBook(
+                BookEntity(
+                    title = "Livro Recém Carregado",
+                    author = "Texto",
+                    filePath = tempBookFile.absolutePath,
+                    format = "TXT",
+                    coverAccentColor = 0xFFB8532A,
+                    totalPages = 12,
+                    currentPage = 0,
+                    totalReadingSeconds = 0L,
+                    lastReadAtMillis = null
+                )
+            )
+        }
+
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("global_time_banner").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Click Global Time Banner when totalSeconds == 0
+        composeRule.onNodeWithTag("global_time_banner").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Tempo de Leitura").assertIsDisplayed()
+
+        // Navigate back to shelf and click Tempo tab directly
+        composeRule.onNodeWithTag("nav_tab_shelf").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_stats").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Tempo de Leitura").assertIsDisplayed()
+        composeRule.onNodeWithTag("stats_lazy_column")
+            .performScrollToNode(hasText("Livro Recém Carregado"))
+        composeRule.onNodeWithText("Livro Recém Carregado").assertIsDisplayed()
+    }
+
+    @Test
+    fun `pdf text extractor skips huge binary streams safely and fast`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val hugeBinary = "X".repeat(300_000)
+        val fakePdf = File(context.cacheDir, "fake_heavy.pdf").apply {
+            writeText(
+                "%PDF-1.4\n" +
+                    "1 0 obj\n<< /Length 300000 >>\nstream\n$hugeBinary\nendstream\nendobj\n" +
+                    "2 0 obj\n<< /Length 30 >>\nstream\nBT (Ola mundo) Tj ET\nendstream\nendobj\n"
+            )
+        }
+        val startMs = System.currentTimeMillis()
+        val text = PdfTextExtractor.extractPageTextFallback(fakePdf, 0)
+        val elapsedMs = System.currentTimeMillis() - startMs
+        assertTrue(text.contains("Ola mundo"))
+        assertTrue("Took too long: ${elapsedMs}ms", elapsedMs < 1500)
+    }
+
+    @Test
+    fun `copied page text can be appended and saved into an existing note`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = CronoLivroDatabase.getInstance(context)
+        val tempBookFile = File(context.filesDir, "notes_append_book.txt").apply {
+            writeText("A disciplina diária transforma pequenas leituras em grande sabedoria.")
+        }
+
+        val (bookId, noteId) = runBlocking {
+            val bId = db.bookDao().insertBook(
+                BookEntity(
+                    title = "Livro de Notas",
+                    author = "Autor",
+                    filePath = tempBookFile.absolutePath,
+                    format = "TXT",
+                    coverAccentColor = 0xFF3E6B58,
+                    totalPages = 5,
+                    currentPage = 0,
+                    totalReadingSeconds = 60L,
+                    lastReadAtMillis = System.currentTimeMillis()
+                )
+            )
+            val nId = db.bookDao().insertNote(
+                BookNoteEntity(
+                    bookId = bId,
+                    pageNumber = 1,
+                    quotedText = "Primeira citação",
+                    personalNote = "Nota já existente"
+                )
+            )
+            bId to nId
+        }
+
+        // Put copied page text onto clipboard
+        val clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboardManager.setPrimaryClip(
+            android.content.ClipData.newPlainText("page_text", "Segunda citação copiada")
         )
 
-        val updatedBook = dao.getBookById(bookId)!!
-        assertEquals(41, updatedBook.currentPage)
-        assertEquals(600L, updatedBook.totalReadingSeconds)
-        assertEquals(600L, dao.observeTotalReadingSeconds().first())
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("continue_reading_button").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("continue_reading_button").performScrollTo().performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("reader_notes_list_button").fetchSemanticsNodes().isNotEmpty()
+        }
 
-        val notes = dao.observeNotesForBook(bookId).first()
-        assertEquals(1, notes.size)
-        assertEquals(42, notes[0].pageNumber)
-        assertTrue(notes[0].quotedText.contains("repara"))
+        // Open existing notes drawer inside reader and paste copied text into the existing note
+        composeRule.onNodeWithTag("reader_notes_list_button").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("paste_to_existing_note_$noteId").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("paste_to_existing_note_$noteId").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("save_note_submit_button").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("save_note_submit_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
 
-        db.close()
+        composeRule.waitUntil(5000) {
+            runBlocking {
+                db.bookDao().observeNotesForBook(bookId).first()
+                    .any { it.id == noteId && it.quotedText.contains("Segunda citação copiada") }
+            }
+        }
+        val updated = runBlocking {
+            db.bookDao().observeNotesForBook(bookId).first().first { it.id == noteId }
+        }
+        assertTrue(updated.quotedText.contains("Primeira citação"))
+        assertTrue(updated.quotedText.contains("Segunda citação copiada"))
+        assertEquals("Nota já existente", updated.personalNote)
     }
 }

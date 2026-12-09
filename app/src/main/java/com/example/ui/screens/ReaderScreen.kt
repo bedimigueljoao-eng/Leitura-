@@ -56,12 +56,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -176,8 +178,23 @@ fun ReaderScreen(
         ) {
             when {
                 uiState.isLoading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        IconButton(
+                            onClick = onNavigateBack,
+                            modifier = Modifier
+                                .statusBarsPadding()
+                                .padding(8.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("reader_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Voltar",
+                                tint = animatedInk
+                            )
+                        }
                         Column(
+                            modifier = Modifier.align(Alignment.Center),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -243,7 +260,7 @@ fun ReaderScreen(
                             },
                             onToggleTimer = { viewModel.toggleManualPause() },
                             onOpenPdfText = {
-                                viewModel.loadSelectableTextForCurrentPdfPage()
+                                viewModel.loadSelectableTextForCurrentPdfPage(pagerState.currentPage)
                                 showPdfTextSheet = true
                             },
                             onOpenNotesList = { showBookNotesSheet = true },
@@ -299,18 +316,28 @@ fun ReaderScreen(
 
                     if (showPdfTextSheet) {
                         PdfSelectableTextSheet(
-                            pageNumber = uiState.currentPageIndex + 1,
+                            pageNumber = pagerState.currentPage + 1,
                             isLoading = uiState.isExtractingPdfText,
                             extractedText = uiState.extractedPdfText.orEmpty(),
+                            existingNotes = notes,
                             onDismiss = { showPdfTextSheet = false },
-                            onUseAllInNote = { text ->
+                            onUseInNewNote = { text ->
                                 showPdfTextSheet = false
                                 prefillQuoteForNote = text
                                 showAddNoteSheet = true
                             },
+                            onAppendToExistingNote = { existingNote, textToAppend ->
+                                showPdfTextSheet = false
+                                val mergedQuote = if (existingNote.quotedText.isBlank()) {
+                                    textToAppend
+                                } else {
+                                    "${existingNote.quotedText}\n\n$textToAppend"
+                                }
+                                noteBeingEdited = existingNote.copy(quotedText = mergedQuote)
+                            },
                             onCopiedNotice = {
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("Texto copiado! Toque em Guardar apanhado para colar.")
+                                    snackbarHostState.showSnackbar("Texto copiado! Pode colar numa nota nova ou existente.")
                                 }
                             }
                         )
@@ -320,6 +347,7 @@ fun ReaderScreen(
                         BookNotesDrawerSheet(
                             bookTitle = uiState.book?.title.orEmpty(),
                             notes = notes,
+                            clipboardText = clipboard.getText()?.text?.trim().orEmpty(),
                             onDismiss = { showBookNotesSheet = false },
                             onAddNew = {
                                 showBookNotesSheet = false
@@ -332,6 +360,15 @@ fun ReaderScreen(
                                     .joinToString("\n\n")
                                 clipboard.setText(AnnotatedString(text))
                                 scope.launch { snackbarHostState.showSnackbar("Apanhado copiado!") }
+                            },
+                            onPasteClipboardToNote = { note, clip ->
+                                showBookNotesSheet = false
+                                val mergedQuote = if (note.quotedText.isBlank()) {
+                                    clip
+                                } else {
+                                    "${note.quotedText}\n\n$clip"
+                                }
+                                noteBeingEdited = note.copy(quotedText = mergedQuote)
                             },
                             onEdit = { note ->
                                 showBookNotesSheet = false
@@ -560,11 +597,11 @@ private fun TextPageView(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        SelectionContainer {
+        SelectionContainer(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .widthIn(max = 700.dp)
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .verticalScroll(scrollState)
                     .padding(horizontal = 24.dp, vertical = 20.dp)
             ) {
@@ -762,12 +799,25 @@ private fun PdfSelectableTextSheet(
     pageNumber: Int,
     isLoading: Boolean,
     extractedText: String,
+    existingNotes: List<BookNoteEntity>,
     onDismiss: () -> Unit,
-    onUseAllInNote: (String) -> Unit,
+    onUseInNewNote: (String) -> Unit,
+    onAppendToExistingNote: (BookNoteEntity, String) -> Unit,
     onCopiedNotice: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
+    val initialClipboardText = remember { clipboard.getText()?.text?.trim().orEmpty() }
+    var pickingExistingNote by remember { mutableStateOf(false) }
+
+    fun resolvePreferredText(): String {
+        val currentClip = clipboard.getText()?.text?.trim().orEmpty()
+        return if (currentClip.isNotBlank() && currentClip != initialClipboardText) {
+            currentClip
+        } else {
+            extractedText
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -780,75 +830,162 @@ private fun PdfSelectableTextSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Texto selecionável — Página $pageNumber",
-                style = MaterialTheme.typography.titleLarge
-            )
-            Text(
-                text = "Mantenha pressionado sobre qualquer frase para copiar, ou guarde o trecho diretamente no seu apanhado.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (isLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(140.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            } else if (extractedText.isBlank()) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Text(
-                        text = "Esta página PDF não contém uma camada de texto extraível (pode ser uma página digitalizada em imagem). Pode escrever ou ditar o apanhado manualmente.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            } else {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(260.dp)
-                ) {
-                    SelectionContainer {
-                        Text(
-                            text = extractedText,
-                            fontFamily = LoraReaderFamily,
-                            fontSize = 15.sp,
-                            lineHeight = 23.sp,
-                            modifier = Modifier
-                                .verticalScroll(rememberScrollState())
-                                .padding(14.dp)
-                        )
-                    }
-                }
+            if (pickingExistingNote) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilledTonalButton(
-                        onClick = {
-                            clipboard.setText(AnnotatedString(extractedText))
-                            onCopiedNotice()
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Copiar tudo")
+                    Text(
+                        text = "Escolher nota existente",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    TextButton(onClick = { pickingExistingNote = false }) {
+                        Text("Voltar")
                     }
-                    Button(
-                        onClick = { onUseAllInNote(extractedText) },
+                }
+                Text(
+                    text = "Toque na nota onde deseja acrescentar o texto copiado desta página:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(280.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(existingNotes, key = { it.id }) { note ->
+                        val preview = note.quotedText.ifBlank { note.personalNote }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onAppendToExistingNote(note, resolvePreferredText())
+                                }
+                                .testTag("pick_existing_note_${note.id}"),
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Página ${note.pageNumber}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = preview.ifBlank { "(Nota sem texto)" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Texto da página $pageNumber",
+                        style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text("Fechar")
+                    }
+                }
+                Text(
+                    text = "Selecione uma frase para copiar ou grave o texto diretamente numa nota nova ou existente.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (isLoading) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("Usar em apanhado")
+                        CircularProgressIndicator()
+                    }
+                } else if (extractedText.isBlank()) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            text = "Esta página PDF não contém texto selecionável extraível (pode ser uma imagem digitalizada). Pode escrever a citação manualmente na sua nota.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(240.dp)
+                    ) {
+                        SelectionContainer(modifier = Modifier.fillMaxSize()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(14.dp)
+                            ) {
+                                Text(
+                                    text = extractedText,
+                                    fontFamily = LoraReaderFamily,
+                                    fontSize = 15.sp,
+                                    lineHeight = 23.sp
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(extractedText))
+                                onCopiedNotice()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("pdf_copy_all_button")
+                        ) {
+                            Text("Copiar tudo")
+                        }
+                        Button(
+                            onClick = { onUseInNewNote(resolvePreferredText()) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("pdf_new_note_button")
+                        ) {
+                            Text("Nova nota")
+                        }
+                    }
+                    if (existingNotes.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { pickingExistingNote = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pdf_save_to_existing_note_button")
+                        ) {
+                            Text("Gravar numa nota existente (${existingNotes.size})")
+                        }
                     }
                 }
             }
@@ -861,9 +998,11 @@ private fun PdfSelectableTextSheet(
 private fun BookNotesDrawerSheet(
     bookTitle: String,
     notes: List<BookNoteEntity>,
+    clipboardText: String,
     onDismiss: () -> Unit,
     onAddNew: () -> Unit,
     onCopy: (BookNoteEntity) -> Unit,
+    onPasteClipboardToNote: (BookNoteEntity, String) -> Unit,
     onEdit: (BookNoteEntity) -> Unit,
     onDelete: (BookNoteEntity) -> Unit,
     onJumpToPage: (Int) -> Unit
@@ -898,10 +1037,29 @@ private fun BookNotesDrawerSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Button(onClick = onAddNew) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Novo")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Fechar")
+                    }
+                    Button(onClick = onAddNew) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Novo")
+                    }
+                }
+            }
+
+            if (notes.isNotEmpty() && clipboardText.isNotBlank()) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                ) {
+                    Text(
+                        text = "Tem texto copiado na área de transferência. Toque em \"Colar nesta nota\" ou no lápis para guardar numa nota existente.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(10.dp)
+                    )
                 }
             }
 
@@ -921,13 +1079,25 @@ private fun BookNotesDrawerSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(notes, key = { it.id }) { note ->
-                        NoteCard(
-                            note = note,
-                            onCopy = { onCopy(note) },
-                            onEdit = { onEdit(note) },
-                            onDelete = { onDelete(note) },
-                            onOpenPage = { onJumpToPage((note.pageNumber - 1).coerceAtLeast(0)) }
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            NoteCard(
+                                note = note,
+                                onCopy = { onCopy(note) },
+                                onEdit = { onEdit(note) },
+                                onDelete = { onDelete(note) },
+                                onOpenPage = { onJumpToPage((note.pageNumber - 1).coerceAtLeast(0)) }
+                            )
+                            if (clipboardText.isNotBlank()) {
+                                TextButton(
+                                    onClick = { onPasteClipboardToNote(note, clipboardText) },
+                                    modifier = Modifier
+                                        .align(Alignment.End)
+                                        .testTag("paste_to_existing_note_${note.id}")
+                                ) {
+                                    Text("Colar texto copiado nesta nota")
+                                }
+                            }
+                        }
                     }
                 }
             }

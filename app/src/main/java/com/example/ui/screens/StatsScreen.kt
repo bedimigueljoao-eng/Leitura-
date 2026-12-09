@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,7 +58,8 @@ fun StatsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 760.dp),
+                .widthIn(max = 760.dp)
+                .testTag("stats_lazy_column"),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -126,7 +128,23 @@ fun StatsScreen(
             }
 
             // Per-book time breakdown
-            if (stats.books.isNotEmpty()) {
+            if (stats.books.isEmpty()) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = "Adicione um livro na Estante e comece a ler. O cronómetro automático regista aqui o tempo de cada livro e o seu total geral.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(18.dp)
+                        )
+                    }
+                }
+            } else {
                 item {
                     Text(
                         text = "Tempo e progresso por livro",
@@ -134,8 +152,8 @@ fun StatsScreen(
                     )
                 }
                 items(stats.books, key = { it.id }) { book ->
-                    val timeShare = (book.totalReadingSeconds.toFloat() / maxBookSeconds.toFloat())
-                        .coerceIn(0f, 1f)
+                    val rawShare = book.totalReadingSeconds.toFloat() / maxBookSeconds.toFloat()
+                    val timeShare = if (rawShare.isNaN() || rawShare.isInfinite()) 0f else rawShare.coerceIn(0f, 1f)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,

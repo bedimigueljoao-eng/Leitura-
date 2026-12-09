@@ -51,7 +51,7 @@ class LibraryRepository(
             addedSeconds = elapsedSeconds.coerceAtLeast(0L),
             readAtMillis = now
         )
-        if (elapsedSeconds >= 2L) {
+        if (elapsedSeconds >= 1L) {
             bookDao.insertSession(
                 ReadingSessionEntity(
                     bookId = bookId,
