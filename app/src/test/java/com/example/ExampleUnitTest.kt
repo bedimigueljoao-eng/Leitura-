@@ -29,10 +29,11 @@ class ExampleUnitTest {
         assertEquals(75, book.pagesRemainingCount)
         assertEquals(25, book.progressPercent)
         assertFalse(book.isCompleted)
+        assertTrue(book.isReadingNow)
     }
 
     @Test
-    fun `unstarted book reports zero pages read`() {
+    fun `unstarted book reports zero pages read and is not in reading now`() {
         val book = BookEntity(
             title = "Os Maias",
             author = "Eça de Queirós",
@@ -42,12 +43,16 @@ class ExampleUnitTest {
             totalPages = 400,
             currentPage = 0,
             totalReadingSeconds = 0L,
-            lastReadAtMillis = null
+            lastReadAtMillis = null,
+            category = "  Ficção  "
         )
         assertEquals(1, book.displayCurrentPage)
         assertEquals(0, book.pagesReadCount)
         assertEquals(400, book.pagesRemainingCount)
         assertEquals(0, book.progressPercent)
+        assertFalse(book.hasStartedReading)
+        assertFalse(book.isReadingNow)
+        assertEquals("Ficção", book.safeCategory)
     }
 
     @Test

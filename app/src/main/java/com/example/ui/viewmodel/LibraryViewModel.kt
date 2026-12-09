@@ -30,8 +30,7 @@ data class StatsUiState(
     val totalPagesRead: Int = 0,
     val completedBooksCount: Int = 0,
     val activeBooksCount: Int = 0,
-    val books: List<BookEntity> = emptyList(),
-    val recentSessions: List<ReadingSessionWithBook> = emptyList()
+    val books: List<BookEntity> = emptyList()
 )
 
 class LibraryViewModel(
@@ -51,18 +50,16 @@ class LibraryViewModel(
         repository.allBooks,
         repository.totalReadingSeconds,
         repository.observeTodayReadingSeconds(),
-        repository.observeWeekReadingSeconds(),
-        repository.recentSessions
-    ) { bookList, totalSecs, todaySecs, weekSecs, sessions ->
+        repository.observeWeekReadingSeconds()
+    ) { bookList, totalSecs, todaySecs, weekSecs ->
         StatsUiState(
             totalSecondsAllTime = totalSecs,
             todaySeconds = todaySecs,
             weekSeconds = weekSecs,
             totalPagesRead = bookList.sumOf { it.pagesReadCount },
             completedBooksCount = bookList.count { it.isCompleted },
-            activeBooksCount = bookList.count { !it.isCompleted && it.pagesReadCount > 0 },
-            books = bookList,
-            recentSessions = sessions
+            activeBooksCount = bookList.count { it.isReadingNow },
+            books = bookList
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StatsUiState())
 
@@ -93,11 +90,22 @@ class LibraryViewModel(
         }
     }
 
-    fun updateBookMetadata(bookId: Long, title: String, author: String) {
+    fun updateBookMetadata(bookId: Long, title: String, author: String, category: String) {
         viewModelScope.launch {
             if (title.isNotBlank()) {
-                repository.updateBookMetadata(bookId, title, author.ifBlank { "Autor local" })
+                repository.updateBookMetadata(
+                    bookId = bookId,
+                    title = title,
+                    author = author.ifBlank { "Autor local" },
+                    category = category
+                )
             }
+        }
+    }
+
+    fun updateBookCategory(bookId: Long, category: String) {
+        viewModelScope.launch {
+            repository.updateBookCategory(bookId, category)
         }
     }
 

@@ -104,6 +104,7 @@ class ReaderViewModel(
             }
 
             contentSession = session
+            repository.markBookOpened(bookId)
             val total = session.pageCount.coerceAtLeast(1)
             val restoredPage = book.currentPage.coerceIn(0, total - 1)
             sessionStartPage = restoredPage

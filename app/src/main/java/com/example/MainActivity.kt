@@ -17,9 +17,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -54,6 +60,8 @@ import com.example.data.local.CronoLivroDatabase
 import com.example.data.local.LibraryRepository
 import com.example.data.reader.BookFileImporter
 import com.example.ui.screens.BookDetailScreen
+import com.example.ui.screens.BookProgressScreen
+import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.NotesScreen
 import com.example.ui.screens.ReaderScreen
 import com.example.ui.screens.ShelfScreen
@@ -66,8 +74,10 @@ import kotlinx.coroutines.launch
 
 private object Routes {
     const val SHELF = "shelf"
-    const val NOTES = "notes"
+    const val CATEGORIES = "categories"
+    const val PROGRESS = "progress"
     const val STATS = "stats"
+    const val NOTES = "notes"
     const val BOOK_DETAIL = "book_detail/{bookId}"
     const val READER = "reader/{bookId}?page={page}"
 
@@ -98,11 +108,18 @@ private val TOP_LEVEL_TABS = listOf(
         testTag = "nav_tab_shelf"
     ),
     TopLevelTab(
-        route = Routes.NOTES,
-        label = "Apanhados",
-        selectedIcon = Icons.Filled.Bookmarks,
-        unselectedIcon = Icons.Outlined.Bookmarks,
-        testTag = "nav_tab_notes"
+        route = Routes.CATEGORIES,
+        label = "Categorias",
+        selectedIcon = Icons.Filled.Category,
+        unselectedIcon = Icons.Outlined.Category,
+        testTag = "nav_tab_categories"
+    ),
+    TopLevelTab(
+        route = Routes.PROGRESS,
+        label = "Progresso",
+        selectedIcon = Icons.Filled.BarChart,
+        unselectedIcon = Icons.Outlined.BarChart,
+        testTag = "nav_tab_progress"
     ),
     TopLevelTab(
         route = Routes.STATS,
@@ -110,6 +127,13 @@ private val TOP_LEVEL_TABS = listOf(
         selectedIcon = Icons.Filled.Schedule,
         unselectedIcon = Icons.Outlined.Schedule,
         testTag = "nav_tab_stats"
+    ),
+    TopLevelTab(
+        route = Routes.NOTES,
+        label = "Apanhados",
+        selectedIcon = Icons.Filled.Bookmarks,
+        unselectedIcon = Icons.Outlined.Bookmarks,
+        testTag = "nav_tab_notes"
     )
 )
 
@@ -145,7 +169,13 @@ fun CronoLivroApp() {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showTopLevelNav = currentRoute in setOf(Routes.SHELF, Routes.NOTES, Routes.STATS)
+    val showTopLevelNav = currentRoute in setOf(
+        Routes.SHELF,
+        Routes.CATEGORIES,
+        Routes.PROGRESS,
+        Routes.STATS,
+        Routes.NOTES
+    )
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -213,7 +243,15 @@ fun CronoLivroApp() {
                                         contentDescription = tab.label
                                     )
                                 },
-                                label = { Text(tab.label) },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 11.sp
+                                    )
+                                },
                                 modifier = Modifier.testTag(tab.testTag)
                             )
                         }
@@ -247,7 +285,7 @@ fun CronoLivroApp() {
                                         contentDescription = tab.label
                                     )
                                 },
-                                label = { Text(tab.label) },
+                                label = { Text(tab.label, maxLines = 1) },
                                 modifier = Modifier.testTag(tab.testTag)
                             )
                         }
@@ -280,11 +318,39 @@ fun CronoLivroApp() {
                                 onOpenBookDetail = { bookId ->
                                     navController.navigate(Routes.bookDetail(bookId))
                                 },
-                                onUpdateBookMetadata = { id, title, author ->
-                                    libraryViewModel.updateBookMetadata(id, title, author)
+                                onUpdateBookMetadata = { id, title, author, category ->
+                                    libraryViewModel.updateBookMetadata(id, title, author, category)
                                 },
                                 onDeleteBook = { book ->
                                     libraryViewModel.deleteBook(book)
+                                }
+                            )
+                        }
+
+                        composable(Routes.CATEGORIES) {
+                            CategoriesScreen(
+                                books = books,
+                                onOpenReader = { bookId ->
+                                    navController.navigate(Routes.reader(bookId))
+                                },
+                                onOpenBookDetail = { bookId ->
+                                    navController.navigate(Routes.bookDetail(bookId))
+                                },
+                                onUpdateCategory = { bookId, category ->
+                                    libraryViewModel.updateBookCategory(bookId, category)
+                                },
+                                onImportBookClick = openPicker
+                            )
+                        }
+
+                        composable(Routes.PROGRESS) {
+                            BookProgressScreen(
+                                books = books,
+                                onOpenReader = { bookId ->
+                                    navController.navigate(Routes.reader(bookId))
+                                },
+                                onOpenBookDetail = { bookId ->
+                                    navController.navigate(Routes.bookDetail(bookId))
                                 }
                             )
                         }
@@ -309,7 +375,18 @@ fun CronoLivroApp() {
                         }
 
                         composable(Routes.STATS) {
-                            StatsScreen(stats = statsState)
+                            StatsScreen(
+                                stats = statsState,
+                                onOpenBookProgress = {
+                                    navController.navigate(Routes.PROGRESS) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                            )
                         }
 
                         composable(
@@ -321,20 +398,20 @@ fun CronoLivroApp() {
                                 .collectAsStateWithLifecycle(initialValue = null)
                             val notes by repository.observeNotesForBook(bookId)
                                 .collectAsStateWithLifecycle(initialValue = emptyList())
-                            val sessions by repository.observeSessionsForBook(bookId)
-                                .collectAsStateWithLifecycle(initialValue = emptyList())
 
                             BookDetailScreen(
                                 book = book,
                                 totalReadingSecondsAllBooks = totalReadingSeconds,
                                 notes = notes,
-                                sessions = sessions,
                                 onBack = { navController.popBackStack() },
                                 onOpenReader = { id ->
                                     navController.navigate(Routes.reader(id))
                                 },
                                 onOpenReaderAtPage = { id, pageZeroBased ->
                                     navController.navigate(Routes.reader(id, pageZeroBased))
+                                },
+                                onUpdateCategory = { id, category ->
+                                    libraryViewModel.updateBookCategory(id, category)
                                 },
                                 onAddNote = { pageNumber, quoted, personal, color ->
                                     scope.launch {

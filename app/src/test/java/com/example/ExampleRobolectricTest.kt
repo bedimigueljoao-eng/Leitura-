@@ -143,18 +143,31 @@ class ExampleRobolectricTest {
             composeRule.onAllNodesWithTag("global_time_banner").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Click Global Time Banner when totalSeconds == 0
-        composeRule.onNodeWithTag("global_time_banner").performClick()
+        // Verify unopened book does NOT appear in "A ler"
+        composeRule.onNodeWithTag("shelf_filter_reading").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Nenhum livro em leitura ainda. Abra um livro para ele aparecer aqui.")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Click Global Time Banner -> opens Tempo (streamlined, no recent sessions)
+        composeRule.onNodeWithTag("global_time_banner").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Tempo de Leitura").assertIsDisplayed()
 
-        // Navigate back to shelf and click Tempo tab directly
-        composeRule.onNodeWithTag("nav_tab_shelf").performClick()
+        // Navigate to Progresso por livro tab and verify book appears
+        composeRule.onNodeWithTag("nav_tab_progress").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("nav_tab_stats").performClick()
+        composeRule.onNodeWithText("Progresso por Livro").assertIsDisplayed()
+        composeRule.onNodeWithTag("book_progress_lazy_column")
+            .performScrollToNode(hasText("Livro Recém Carregado"))
+        composeRule.onNodeWithText("Livro Recém Carregado").assertIsDisplayed()
+
+        // Navigate to Categorias tab
+        composeRule.onNodeWithTag("nav_tab_categories").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Tempo de Leitura").assertIsDisplayed()
-        composeRule.onNodeWithTag("stats_lazy_column")
+        composeRule.onNodeWithText("Veja os seus livros organizados por tema ou área de leitura").assertIsDisplayed()
+        composeRule.onNodeWithTag("categories_lazy_column")
             .performScrollToNode(hasText("Livro Recém Carregado"))
         composeRule.onNodeWithText("Livro Recém Carregado").assertIsDisplayed()
     }

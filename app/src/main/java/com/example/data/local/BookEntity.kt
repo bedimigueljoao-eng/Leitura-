@@ -16,16 +16,20 @@ data class BookEntity(
     val currentPage: Int = 0, // 0-indexed page where user left off
     val totalReadingSeconds: Long = 0L,
     val addedAtMillis: Long = System.currentTimeMillis(),
-    val lastReadAtMillis: Long? = null
+    val lastReadAtMillis: Long? = null,
+    val category: String = "Geral"
 ) {
     val safeTotalPages: Int
         get() = totalPages.coerceAtLeast(1)
+
+    val hasStartedReading: Boolean
+        get() = lastReadAtMillis != null || totalReadingSeconds > 0L || currentPage > 0
 
     val displayCurrentPage: Int
         get() = (currentPage + 1).coerceIn(1, safeTotalPages)
 
     val pagesReadCount: Int
-        get() = if (lastReadAtMillis == null && currentPage == 0 && totalReadingSeconds == 0L) {
+        get() = if (!hasStartedReading) {
             0
         } else {
             (currentPage + 1).coerceIn(1, safeTotalPages)
@@ -41,5 +45,11 @@ data class BookEntity(
         get() = (progressFraction * 100f).roundToInt().coerceIn(0, 100)
 
     val isCompleted: Boolean
-        get() = pagesReadCount >= safeTotalPages && lastReadAtMillis != null
+        get() = pagesReadCount >= safeTotalPages && hasStartedReading
+
+    val isReadingNow: Boolean
+        get() = hasStartedReading && !isCompleted
+
+    val safeCategory: String
+        get() = category.trim().ifBlank { "Geral" }
 }

@@ -76,10 +76,10 @@ fun BookDetailScreen(
     book: BookEntity?,
     totalReadingSecondsAllBooks: Long,
     notes: List<BookNoteEntity>,
-    sessions: List<ReadingSessionEntity>,
     onBack: () -> Unit,
     onOpenReader: (Long) -> Unit,
     onOpenReaderAtPage: (Long, Int) -> Unit,
+    onUpdateCategory: (Long, String) -> Unit,
     onAddNote: (pageNumber: Int, quotedText: String, personalNote: String, color: String) -> Unit,
     onUpdateNote: (noteId: Long, quotedText: String, personalNote: String, color: String) -> Unit,
     onDeleteNote: (Long) -> Unit
@@ -90,6 +90,7 @@ fun BookDetailScreen(
     val scope = rememberCoroutineScope()
 
     var showAddNoteSheet by remember { mutableStateOf(false) }
+    var showCategoryDialog by remember { mutableStateOf(false) }
     var noteBeingEdited by remember { mutableStateOf<BookNoteEntity?>(null) }
 
     Scaffold(
@@ -172,7 +173,7 @@ fun BookDetailScreen(
                                         fontSize = 22.sp
                                     )
                                     Text(
-                                        text = book.author,
+                                        text = "${book.author} • Categoria: ${book.safeCategory}",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -181,6 +182,12 @@ fun BookDetailScreen(
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary
                                     )
+                                    androidx.compose.material3.TextButton(
+                                        onClick = { showCategoryDialog = true },
+                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("Alterar categoria")
+                                    }
                                 }
                             }
 
@@ -360,53 +367,22 @@ fun BookDetailScreen(
                     }
                 }
 
-                // Recent Reading Sessions for this book
-                if (sessions.isNotEmpty()) {
-                    item {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Sessões cronometradas (${sessions.size})",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-                    items(sessions.take(10), key = { it.id }) { session ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = TimeFormatters.formatDateTime(session.startedAtMillis),
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                    Text(
-                                        text = "Páginas ${session.startPage} → ${session.endPage}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Text(
-                                    text = TimeFormatters.formatHumanDuration(session.durationSeconds),
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
-                }
-
                 item { Spacer(Modifier.height(16.dp)) }
             }
         }
+    }
+
+    if (showCategoryDialog && book != null) {
+        ChooseCategoryDialog(
+            bookTitle = book.title,
+            currentCategory = book.safeCategory,
+            existingCategories = emptyList(),
+            onDismiss = { showCategoryDialog = false },
+            onConfirm = { newCat ->
+                onUpdateCategory(book.id, newCat)
+                showCategoryDialog = false
+            }
+        )
     }
 
     if (showAddNoteSheet && book != null) {

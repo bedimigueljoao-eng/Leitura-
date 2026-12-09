@@ -89,7 +89,7 @@ fun ShelfScreen(
     onOpenStats: () -> Unit,
     onOpenReader: (Long) -> Unit,
     onOpenBookDetail: (Long) -> Unit,
-    onUpdateBookMetadata: (Long, String, String) -> Unit,
+    onUpdateBookMetadata: (Long, String, String, String) -> Unit,
     onDeleteBook: (BookEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -100,13 +100,13 @@ fun ShelfScreen(
     val filteredBooks = remember(books, selectedFilter) {
         when (selectedFilter) {
             ShelfFilter.ALL -> books
-            ShelfFilter.READING -> books.filter { !it.isCompleted }
+            ShelfFilter.READING -> books.filter { it.isReadingNow }
             ShelfFilter.DONE -> books.filter { it.isCompleted }
         }
     }
 
     val currentReadingBook = remember(books) {
-        books.firstOrNull { !it.isCompleted && it.lastReadAtMillis != null } ?: books.firstOrNull()
+        books.firstOrNull { it.isReadingNow }
     }
 
     Box(
@@ -219,7 +219,8 @@ fun ShelfScreen(
                                 FilterChip(
                                     selected = selectedFilter == filter,
                                     onClick = { selectedFilter = filter },
-                                    label = { Text(filter.label) }
+                                    label = { Text(filter.label) },
+                                    modifier = Modifier.testTag("shelf_filter_${filter.name.lowercase()}")
                                 )
                             }
                         }
@@ -234,7 +235,11 @@ fun ShelfScreen(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                         ) {
                             Text(
-                                text = "Nenhum livro nesta categoria.",
+                                text = when (selectedFilter) {
+                                    ShelfFilter.READING -> "Nenhum livro em leitura ainda. Abra um livro para ele aparecer aqui."
+                                    ShelfFilter.DONE -> "Ainda não concluiu nenhum livro."
+                                    ShelfFilter.ALL -> "Nenhum livro nesta categoria."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(20.dp),
@@ -263,8 +268,8 @@ fun ShelfScreen(
         EditBookMetadataDialog(
             book = target,
             onDismiss = { bookToEdit = null },
-            onConfirm = { newTitle, newAuthor ->
-                onUpdateBookMetadata(target.id, newTitle, newAuthor)
+            onConfirm = { newTitle, newAuthor, newCategory ->
+                onUpdateBookMetadata(target.id, newTitle, newAuthor, newCategory)
                 bookToEdit = null
             }
         )
@@ -595,7 +600,7 @@ private fun BookLibraryRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${book.author} • ${TimeFormatters.formatHumanDuration(book.totalReadingSeconds)}",
+                    text = "${book.author} • ${book.safeCategory} • ${TimeFormatters.formatHumanDuration(book.totalReadingSeconds)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -744,10 +749,11 @@ private fun EmptyLibraryCard(
 private fun EditBookMetadataDialog(
     book: BookEntity,
     onDismiss: () -> Unit,
-    onConfirm: (String, String) -> Unit
+    onConfirm: (String, String, String) -> Unit
 ) {
     var title by remember { mutableStateOf(book.title) }
     var author by remember { mutableStateOf(book.author) }
+    var category by remember { mutableStateOf(book.safeCategory) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -768,11 +774,18 @@ private fun EditBookMetadataDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = category,
+                    onValueChange = { category = it },
+                    label = { Text("Categoria") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(title, author) },
+                onClick = { onConfirm(title, author, category) },
                 enabled = title.isNotBlank()
             ) {
                 Text("Guardar")

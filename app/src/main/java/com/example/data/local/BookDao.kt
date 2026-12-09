@@ -50,8 +50,14 @@ interface BookDao {
     @Query("UPDATE books SET currentPage = :currentPage, lastReadAtMillis = :readAtMillis WHERE id = :bookId")
     suspend fun updateCurrentPage(bookId: Long, currentPage: Int, readAtMillis: Long)
 
-    @Query("UPDATE books SET title = :title, author = :author WHERE id = :bookId")
-    suspend fun updateBookMetadata(bookId: Long, title: String, author: String)
+    @Query("UPDATE books SET lastReadAtMillis = :readAtMillis WHERE id = :bookId")
+    suspend fun markBookOpened(bookId: Long, readAtMillis: Long)
+
+    @Query("UPDATE books SET title = :title, author = :author, category = :category WHERE id = :bookId")
+    suspend fun updateBookMetadata(bookId: Long, title: String, author: String, category: String)
+
+    @Query("UPDATE books SET category = :category WHERE id = :bookId")
+    suspend fun updateBookCategory(bookId: Long, category: String)
 
     @Query("DELETE FROM books WHERE id = :bookId")
     suspend fun deleteBookById(bookId: Long)

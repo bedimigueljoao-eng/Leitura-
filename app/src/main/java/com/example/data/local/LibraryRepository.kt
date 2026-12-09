@@ -72,8 +72,21 @@ class LibraryRepository(
         )
     }
 
-    suspend fun updateBookMetadata(bookId: Long, title: String, author: String) {
-        bookDao.updateBookMetadata(bookId, title.trim(), author.trim())
+    suspend fun markBookOpened(bookId: Long) {
+        bookDao.markBookOpened(bookId, System.currentTimeMillis())
+    }
+
+    suspend fun updateBookMetadata(bookId: Long, title: String, author: String, category: String) {
+        bookDao.updateBookMetadata(
+            bookId = bookId,
+            title = title.trim(),
+            author = author.trim(),
+            category = category.trim().ifBlank { "Geral" }
+        )
+    }
+
+    suspend fun updateBookCategory(bookId: Long, category: String) {
+        bookDao.updateBookCategory(bookId, category.trim().ifBlank { "Geral" })
     }
 
     suspend fun deleteBook(book: BookEntity) {
