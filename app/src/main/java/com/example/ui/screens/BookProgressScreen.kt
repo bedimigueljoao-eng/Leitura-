@@ -44,6 +44,7 @@ fun BookProgressScreen(
     books: List<BookEntity>,
     onOpenReader: (Long) -> Unit,
     onOpenBookDetail: (Long) -> Unit,
+    onOpenBookGoal: (BookEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -162,6 +163,18 @@ fun BookProgressScreen(
                                 trackColor = MaterialTheme.colorScheme.surfaceVariant
                             )
 
+                            val effDaily = book.effectiveDailyPagesGoal()
+                            val estFinish = book.estimatedFinishMillis()
+                            val estDays = book.estimatedDaysToFinish()
+                            if (effDaily > 0 && estFinish != null && estDays != null) {
+                                Text(
+                                    text = "Meta: $effDaily págs./dia • Termina em ${TimeFormatters.formatDate(estFinish)} ($estDays dias)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -170,7 +183,8 @@ fun BookProgressScreen(
                                 Text(
                                     text = "${book.pagesReadCount} págs. lidas • faltam ${book.pagesRemainingCount} de ${book.safeTotalPages}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -179,6 +193,12 @@ fun BookProgressScreen(
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
+                                    TextButton(
+                                        onClick = { onOpenBookGoal(book) },
+                                        modifier = Modifier.testTag("progress_goal_button_${book.id}")
+                                    ) {
+                                        Text("Meta")
+                                    }
                                     TextButton(onClick = { onOpenBookDetail(book.id) }) {
                                         Text("Detalhes")
                                     }

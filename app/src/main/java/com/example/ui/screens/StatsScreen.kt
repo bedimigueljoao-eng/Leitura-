@@ -18,24 +18,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.ReadingGoalAndAlarmSettings
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.PlayfairDisplayFamily
 import com.example.ui.viewmodel.StatsUiState
@@ -45,6 +51,8 @@ import com.example.util.TimeFormatters
 fun StatsScreen(
     stats: StatsUiState,
     onOpenBookProgress: () -> Unit,
+    goalAndAlarmSettings: ReadingGoalAndAlarmSettings = ReadingGoalAndAlarmSettings(),
+    onOpenGoalAndAlarm: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -116,6 +124,110 @@ fun StatsScreen(
                         accentColor = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+
+            // Daily Goal + Alarm Card
+            val dailyGoal = goalAndAlarmSettings.dailyPagesGoal
+            val goalFraction = if (dailyGoal > 0) {
+                (stats.todayPagesRead.toFloat() / dailyGoal.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+                tonalElevation = 1.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Flag,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (dailyGoal > 0) {
+                                    "Meta de hoje: ${stats.todayPagesRead} / $dailyGoal págs."
+                                } else {
+                                    "Meta diária de páginas"
+                                },
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Alarm,
+                                contentDescription = null,
+                                tint = if (goalAndAlarmSettings.alarmEnabled) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (goalAndAlarmSettings.alarmEnabled) {
+                                    goalAndAlarmSettings.formattedAlarmTime
+                                } else {
+                                    "Desativado"
+                                },
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                color = if (goalAndAlarmSettings.alarmEnabled) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+
+                    if (dailyGoal > 0) {
+                        LinearProgressIndicator(
+                            progress = { goalFraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(7.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.secondary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenGoalAndAlarm,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("stats_alarm_goal_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Alarm,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Definir meta e alarme diário")
+                    }
                 }
             }
 

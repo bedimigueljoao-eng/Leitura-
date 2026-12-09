@@ -68,9 +68,9 @@ class BookContentSession(
                 val renderer = pdfRenderer ?: return@withLock null
                 if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withLock null
                 renderer.openPage(pageIndex).use { page ->
-                    val maxWidth = 1600
-                    val maxHeight = 2200
-                    var width = (targetWidthPx * 1.4f).toInt().coerceIn(900, maxWidth)
+                    val maxWidth = 2000
+                    val maxHeight = 2800
+                    var width = (targetWidthPx * 1.8f).toInt().coerceIn(1080, maxWidth)
                     val aspect = page.height.toFloat() / page.width.toFloat().coerceAtLeast(1f)
                     var height = (width * aspect).toInt().coerceAtLeast(1)
                     if (height > maxHeight) {

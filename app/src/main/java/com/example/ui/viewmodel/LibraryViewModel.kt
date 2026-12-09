@@ -7,7 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.BookEntity
 import com.example.data.local.BookNoteWithBook
 import com.example.data.local.LibraryRepository
-import com.example.data.local.ReadingSessionWithBook
+import com.example.data.local.ReadingGoalAndAlarmSettings
+import com.example.data.local.ReadingPreferences
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +28,7 @@ data class StatsUiState(
     val totalSecondsAllTime: Long = 0L,
     val todaySeconds: Long = 0L,
     val weekSeconds: Long = 0L,
+    val todayPagesRead: Int = 0,
     val totalPagesRead: Int = 0,
     val completedBooksCount: Int = 0,
     val activeBooksCount: Int = 0,
@@ -34,7 +36,8 @@ data class StatsUiState(
 )
 
 class LibraryViewModel(
-    private val repository: LibraryRepository
+    private val repository: LibraryRepository,
+    private val preferences: ReadingPreferences? = null
 ) : ViewModel() {
 
     val books: StateFlow<List<BookEntity>> = repository.allBooks
@@ -43,6 +46,12 @@ class LibraryViewModel(
     val totalReadingSeconds: StateFlow<Long> = repository.totalReadingSeconds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
+    val todayPagesRead: StateFlow<Int> = repository.observeTodayPagesRead()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val goalAndAlarmSettings: StateFlow<ReadingGoalAndAlarmSettings> =
+        preferences?.settings ?: MutableStateFlow(ReadingGoalAndAlarmSettings()).asStateFlow()
+
     val allNotes: StateFlow<List<BookNoteWithBook>> = repository.allNotesWithBook
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -50,12 +59,14 @@ class LibraryViewModel(
         repository.allBooks,
         repository.totalReadingSeconds,
         repository.observeTodayReadingSeconds(),
-        repository.observeWeekReadingSeconds()
-    ) { bookList, totalSecs, todaySecs, weekSecs ->
+        repository.observeWeekReadingSeconds(),
+        repository.observeTodayPagesRead()
+    ) { bookList, totalSecs, todaySecs, weekSecs, pagesToday ->
         StatsUiState(
             totalSecondsAllTime = totalSecs,
             todaySeconds = todaySecs,
             weekSeconds = weekSecs,
+            todayPagesRead = pagesToday,
             totalPagesRead = bookList.sumOf { it.pagesReadCount },
             completedBooksCount = bookList.count { it.isCompleted },
             activeBooksCount = bookList.count { it.isReadingNow },
@@ -109,6 +120,20 @@ class LibraryViewModel(
         }
     }
 
+    fun updateDailyGoal(pages: Int) {
+        preferences?.setDailyPagesGoal(pages)
+    }
+
+    fun updateAlarm(enabled: Boolean, hour: Int, minute: Int) {
+        preferences?.setAlarm(enabled, hour, minute)
+    }
+
+    fun updateBookGoal(bookId: Long, dailyPages: Int, targetFinishDateMillis: Long?) {
+        viewModelScope.launch {
+            repository.updateBookGoal(bookId, dailyPages, targetFinishDateMillis)
+        }
+    }
+
     fun deleteNote(noteId: Long) {
         viewModelScope.launch {
             repository.deleteNote(noteId)
@@ -121,10 +146,13 @@ class LibraryViewModel(
         }
     }
 
-    class Factory(private val repository: LibraryRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: LibraryRepository,
+        private val preferences: ReadingPreferences? = null
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LibraryViewModel(repository) as T
+            return LibraryViewModel(repository, preferences) as T
         }
     }
 }

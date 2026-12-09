@@ -1,5 +1,7 @@
 package com.example
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,8 +40,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -56,9 +60,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.alarm.ReadingAlarmScheduler
+import com.example.data.local.BookEntity
 import com.example.data.local.CronoLivroDatabase
 import com.example.data.local.LibraryRepository
+import com.example.data.local.ReadingPreferences
 import com.example.data.reader.BookFileImporter
+import com.example.ui.components.BookGoalDialog
+import com.example.ui.components.GoalAndAlarmDialog
 import com.example.ui.screens.BookDetailScreen
 import com.example.ui.screens.BookProgressScreen
 import com.example.ui.screens.CategoriesScreen
@@ -71,6 +80,7 @@ import com.example.ui.viewmodel.ImportEvent
 import com.example.ui.viewmodel.LibraryViewModel
 import com.example.ui.viewmodel.ReaderViewModel
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private object Routes {
     const val SHELF = "shelf"
@@ -140,6 +150,8 @@ private val TOP_LEVEL_TABS = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ReadingAlarmScheduler.createNotificationChannel(this)
+        ReadingAlarmScheduler.rescheduleIfEnabled(this)
         enableEdgeToEdge()
         setContent {
             CronoLivroTheme {
@@ -156,12 +168,15 @@ fun CronoLivroApp() {
         val db = CronoLivroDatabase.getInstance(context)
         LibraryRepository(db.bookDao(), BookFileImporter(context))
     }
+    val preferences = remember(context) { ReadingPreferences(context) }
     val libraryViewModel: LibraryViewModel = viewModel(
-        factory = LibraryViewModel.Factory(repository)
+        factory = LibraryViewModel.Factory(repository, preferences)
     )
 
     val books by libraryViewModel.books.collectAsStateWithLifecycle()
     val totalReadingSeconds by libraryViewModel.totalReadingSeconds.collectAsStateWithLifecycle()
+    val todayPagesRead by libraryViewModel.todayPagesRead.collectAsStateWithLifecycle()
+    val goalAndAlarmSettings by libraryViewModel.goalAndAlarmSettings.collectAsStateWithLifecycle()
     val allNotes by libraryViewModel.allNotes.collectAsStateWithLifecycle()
     val statsState by libraryViewModel.statsState.collectAsStateWithLifecycle()
     val isImporting by libraryViewModel.isImporting.collectAsStateWithLifecycle()
@@ -179,6 +194,30 @@ fun CronoLivroApp() {
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    var showGoalAndAlarmDialog by remember { mutableStateOf(false) }
+    var bookForGoalDialog by remember { mutableStateOf<BookEntity?>(null) }
+    var pendingTestNotification by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            if (pendingTestNotification) {
+                pendingTestNotification = false
+                ReadingAlarmScheduler.showReadingNotification(
+                    context = context,
+                    title = "Hora da leitura — CronoLivro",
+                    body = "Os seus avisos de leitura estão ativos e funcionarão mesmo com a app fechada."
+                )
+            }
+        } else {
+            pendingTestNotification = false
+            scope.launch {
+                snackbarHostState.showSnackbar("Permita notificações nas definições para receber o alarme com a aplicação fechada.")
+            }
+        }
+    }
 
     val bookPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -323,7 +362,11 @@ fun CronoLivroApp() {
                                 },
                                 onDeleteBook = { book ->
                                     libraryViewModel.deleteBook(book)
-                                }
+                                },
+                                todayPagesRead = todayPagesRead,
+                                goalAndAlarmSettings = goalAndAlarmSettings,
+                                onOpenGoalAndAlarm = { showGoalAndAlarmDialog = true },
+                                onOpenBookGoal = { book -> bookForGoalDialog = book }
                             )
                         }
 
@@ -351,7 +394,8 @@ fun CronoLivroApp() {
                                 },
                                 onOpenBookDetail = { bookId ->
                                     navController.navigate(Routes.bookDetail(bookId))
-                                }
+                                },
+                                onOpenBookGoal = { book -> bookForGoalDialog = book }
                             )
                         }
 
@@ -385,7 +429,9 @@ fun CronoLivroApp() {
                                         launchSingleTop = true
                                         restoreState = true
                                     }
-                                }
+                                },
+                                goalAndAlarmSettings = goalAndAlarmSettings,
+                                onOpenGoalAndAlarm = { showGoalAndAlarmDialog = true }
                             )
                         }
 
@@ -423,6 +469,9 @@ fun CronoLivroApp() {
                                 },
                                 onDeleteNote = { noteId ->
                                     libraryViewModel.deleteNote(noteId)
+                                },
+                                onUpdateBookGoal = { id, dailyPages, targetFinishMillis ->
+                                    libraryViewModel.updateBookGoal(id, dailyPages, targetFinishMillis)
                                 }
                             )
                         }
@@ -443,7 +492,7 @@ fun CronoLivroApp() {
 
                             val readerViewModel: ReaderViewModel = viewModel(
                                 key = "reader_$bookId",
-                                factory = ReaderViewModel.Factory(bookId, repository)
+                                factory = ReaderViewModel.Factory(bookId, repository, preferences)
                             )
 
                             ReaderScreen(
@@ -456,5 +505,65 @@ fun CronoLivroApp() {
                 }
             }
         }
+    }
+
+    if (showGoalAndAlarmDialog) {
+        GoalAndAlarmDialog(
+            initialSettings = goalAndAlarmSettings,
+            todayPagesRead = todayPagesRead,
+            onDismiss = { showGoalAndAlarmDialog = false },
+            onTestNotification = {
+                if (ReadingAlarmScheduler.hasNotificationPermission(context)) {
+                    ReadingAlarmScheduler.showReadingNotification(
+                        context = context,
+                        title = "Hora da leitura — CronoLivro",
+                        body = "Lembrete de teste ativo! Receberá este aviso às ${goalAndAlarmSettings.formattedAlarmTime} mesmo com a app fechada."
+                    )
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Aviso de teste enviado!")
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pendingTestNotification = true
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
+            onSave = { dailyPages, alarmEnabled, hour, minute ->
+                libraryViewModel.updateDailyGoal(dailyPages)
+                libraryViewModel.updateAlarm(alarmEnabled, hour, minute)
+                if (alarmEnabled) {
+                    ReadingAlarmScheduler.scheduleDailyAlarm(context, hour, minute)
+                    if (!ReadingAlarmScheduler.hasNotificationPermission(context) &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    val formatted = String.format(Locale.getDefault(), "%02d:%02d", hour, minute)
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Alarme definido para $formatted — será avisado mesmo com a app fechada.")
+                    }
+                } else {
+                    ReadingAlarmScheduler.cancelAlarm(context)
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Meta atualizada ($dailyPages págs./dia). Alarme desativado.")
+                    }
+                }
+                showGoalAndAlarmDialog = false
+            }
+        )
+    }
+
+    bookForGoalDialog?.let { targetBook ->
+        BookGoalDialog(
+            book = targetBook,
+            onDismiss = { bookForGoalDialog = null },
+            onSave = { dailyPages, targetFinishMillis ->
+                libraryViewModel.updateBookGoal(targetBook.id, dailyPages, targetFinishMillis)
+                bookForGoalDialog = null
+                scope.launch {
+                    val msg = if (dailyPages > 0) "Meta de leitura guardada para \"${targetBook.title}\"!" else "Meta do livro removida."
+                    snackbarHostState.showSnackbar(msg)
+                }
+            }
+        )
     }
 }

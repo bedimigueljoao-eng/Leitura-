@@ -1,12 +1,15 @@
 package com.example
 
+import com.example.alarm.ReadingAlarmScheduler
 import com.example.data.local.BookEntity
 import com.example.data.reader.TextBookParser
 import com.example.util.TimeFormatters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Calendar
 
 class ExampleUnitTest {
 
@@ -53,6 +56,60 @@ class ExampleUnitTest {
         assertFalse(book.hasStartedReading)
         assertFalse(book.isReadingNow)
         assertEquals("Ficção", book.safeCategory)
+    }
+
+    @Test
+    fun `book entity computes daily pace and estimated days from goal and target finish date`() {
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 10, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val dailyGoalBook = BookEntity(
+            title = "Meta Diária",
+            author = "Autor",
+            filePath = "/tmp/a.pdf",
+            format = "PDF",
+            coverAccentColor = 0xFFB8532A,
+            totalPages = 100,
+            currentPage = 19, // 20 lidas, 80 restantes
+            lastReadAtMillis = now,
+            dailyPageGoal = 20
+        )
+        assertEquals(20, dailyGoalBook.effectiveDailyPagesGoal(now))
+        assertEquals(4, dailyGoalBook.estimatedDaysToFinish(now))
+        assertNotNull(dailyGoalBook.estimatedFinishMillis(now))
+
+        val targetDate = Calendar.getInstance().apply {
+            timeInMillis = now
+            add(Calendar.DAY_OF_YEAR, 4) // 5 dias contando hoje
+        }.timeInMillis
+        val dateGoalBook = dailyGoalBook.copy(
+            dailyPageGoal = 0,
+            targetFinishDateMillis = targetDate
+        )
+        assertEquals(5, dateGoalBook.estimatedDaysToFinish(now))
+        assertEquals(16, dateGoalBook.effectiveDailyPagesGoal(now))
+    }
+
+    @Test
+    fun `alarm scheduler computes same day when upcoming and rolls to tomorrow when passed`() {
+        val baseMorning = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 10, 9, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val sameDayTrigger = ReadingAlarmScheduler.computeNextTriggerMillis(20, 30, baseMorning)
+        val sameCal = Calendar.getInstance().apply { timeInMillis = sameDayTrigger }
+        assertEquals(10, sameCal.get(Calendar.DAY_OF_MONTH))
+        assertEquals(20, sameCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(30, sameCal.get(Calendar.MINUTE))
+
+        val nextDayTrigger = ReadingAlarmScheduler.computeNextTriggerMillis(8, 0, baseMorning)
+        val nextCal = Calendar.getInstance().apply { timeInMillis = nextDayTrigger }
+        assertEquals(11, nextCal.get(Calendar.DAY_OF_MONTH))
+        assertEquals(8, nextCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(0, nextCal.get(Calendar.MINUTE))
     }
 
     @Test

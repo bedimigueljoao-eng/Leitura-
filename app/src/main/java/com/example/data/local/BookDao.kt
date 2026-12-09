@@ -59,6 +59,9 @@ interface BookDao {
     @Query("UPDATE books SET category = :category WHERE id = :bookId")
     suspend fun updateBookCategory(bookId: Long, category: String)
 
+    @Query("UPDATE books SET dailyPageGoal = :dailyPageGoal, targetFinishDateMillis = :targetFinishDateMillis WHERE id = :bookId")
+    suspend fun updateBookGoal(bookId: Long, dailyPageGoal: Int, targetFinishDateMillis: Long?)
+
     @Query("DELETE FROM books WHERE id = :bookId")
     suspend fun deleteBookById(bookId: Long)
 
@@ -115,4 +118,19 @@ interface BookDao {
 
     @Query("SELECT COALESCE(SUM(durationSeconds), 0) FROM reading_sessions WHERE startedAtMillis >= :sinceMillis")
     fun observeReadingSecondsSince(sinceMillis: Long): Flow<Long>
+
+    // Daily Reading Progress
+    @Query("SELECT * FROM daily_progress WHERE dateKey = :dateKey LIMIT 1")
+    fun observeDailyProgress(dateKey: String): Flow<DailyProgressEntity?>
+
+    @Query("SELECT * FROM daily_progress WHERE dateKey = :dateKey LIMIT 1")
+    suspend fun getDailyProgress(dateKey: String): DailyProgressEntity?
+
+    @Query("INSERT OR IGNORE INTO daily_progress (dateKey, pagesRead, readingSeconds) VALUES (:dateKey, 0, 0)")
+    suspend fun ensureDailyProgressRow(dateKey: String)
+
+    @Query(
+        "UPDATE daily_progress SET pagesRead = pagesRead + :addedPages, readingSeconds = readingSeconds + :addedSeconds WHERE dateKey = :dateKey"
+    )
+    suspend fun addDailyProgressDelta(dateKey: String, addedPages: Int, addedSeconds: Long)
 }

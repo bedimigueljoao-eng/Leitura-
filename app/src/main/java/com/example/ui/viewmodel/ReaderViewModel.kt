@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.BookEntity
 import com.example.data.local.BookNoteEntity
 import com.example.data.local.LibraryRepository
+import com.example.data.local.ReadingPreferences
 import com.example.data.reader.BookContentSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,9 @@ data class ReaderUiState(
     val fontSizeSp: Int = 18,
     val themeMode: ReaderThemeMode = ReaderThemeMode.PAPER,
     val extractedPdfText: String? = null,
-    val isExtractingPdfText: Boolean = false
+    val isExtractingPdfText: Boolean = false,
+    val todayPagesRead: Int = 0,
+    val dailyPagesGoal: Int = 20
 ) {
     val liveBookTotalSeconds: Long
         get() = bookTotalSecondsAtStart + currentSessionSeconds
@@ -55,7 +58,8 @@ data class ReaderUiState(
 
 class ReaderViewModel(
     private val bookId: Long,
-    private val repository: LibraryRepository
+    private val repository: LibraryRepository,
+    private val preferences: ReadingPreferences? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ReaderUiState())
@@ -73,10 +77,27 @@ class ReaderViewModel(
     private var pdfTextJob: Job? = null
     private var sessionStartedAtMillis: Long = System.currentTimeMillis()
     private var sessionStartPage: Int = 0
+    private var maxPageReachedInSession: Int = 0
     private var uncommittedSeconds: Long = 0L
 
     init {
+        observeGoalsAndProgress()
         loadBook()
+    }
+
+    private fun observeGoalsAndProgress() {
+        viewModelScope.launch {
+            repository.observeTodayPagesRead().collect { pagesToday ->
+                _uiState.update { it.copy(todayPagesRead = pagesToday) }
+            }
+        }
+        preferences?.let { prefs ->
+            viewModelScope.launch {
+                prefs.settings.collect { settings ->
+                    _uiState.update { it.copy(dailyPagesGoal = settings.dailyPagesGoal) }
+                }
+            }
+        }
     }
 
     private fun loadBook() {
@@ -89,6 +110,7 @@ class ReaderViewModel(
                 return@launch
             }
 
+            val wasNeverOpened = book.lastReadAtMillis == null
             val globalTotal = repository.totalReadingSeconds.first()
             val session = BookContentSession(File(book.filePath), book.format)
             val opened = session.open()
@@ -105,9 +127,13 @@ class ReaderViewModel(
 
             contentSession = session
             repository.markBookOpened(bookId)
+            if (wasNeverOpened) {
+                repository.recordTodayPagesRead(1)
+            }
             val total = session.pageCount.coerceAtLeast(1)
             val restoredPage = book.currentPage.coerceIn(0, total - 1)
             sessionStartPage = restoredPage
+            maxPageReachedInSession = restoredPage
             sessionStartedAtMillis = System.currentTimeMillis()
 
             _uiState.update {
@@ -210,6 +236,14 @@ class ReaderViewModel(
         val clamped = newPageIndex.coerceIn(0, (total - 1).coerceAtLeast(0))
         if (clamped == _uiState.value.currentPageIndex) return
 
+        val deltaPages = if (clamped > maxPageReachedInSession) {
+            val diff = clamped - maxPageReachedInSession
+            maxPageReachedInSession = clamped
+            diff
+        } else {
+            0
+        }
+
         _uiState.update {
             it.copy(
                 currentPageIndex = clamped,
@@ -218,6 +252,9 @@ class ReaderViewModel(
         }
         viewModelScope.launch {
             repository.updateCurrentPage(bookId, clamped)
+            if (deltaPages > 0) {
+                repository.recordTodayPagesRead(deltaPages)
+            }
         }
     }
 
@@ -249,7 +286,7 @@ class ReaderViewModel(
 
     fun adjustFontSize(delta: Int) {
         _uiState.update {
-            it.copy(fontSizeSp = (it.fontSizeSp + delta).coerceIn(14, 28))
+            it.copy(fontSizeSp = (it.fontSizeSp + delta).coerceIn(12, 36))
         }
     }
 
@@ -286,11 +323,12 @@ class ReaderViewModel(
 
     class Factory(
         private val bookId: Long,
-        private val repository: LibraryRepository
+        private val repository: LibraryRepository,
+        private val preferences: ReadingPreferences? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return ReaderViewModel(bookId, repository) as T
+            return ReaderViewModel(bookId, repository, preferences) as T
         }
     }
 }

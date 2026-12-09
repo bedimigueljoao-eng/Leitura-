@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -10,10 +11,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.BookEntity
 import com.example.data.local.BookNoteEntity
 import com.example.data.local.CronoLivroDatabase
+import com.example.data.local.ReadingPreferences
 import com.example.data.local.ReadingSessionEntity
 import com.example.data.reader.PdfTextExtractor
 import kotlinx.coroutines.flow.first
@@ -99,13 +102,17 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
 
         // Open book detail
-        composeRule.onNodeWithTag("featured_book_notes_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("shelf_lazy_column")
+            .performScrollToNode(hasTestTag("featured_book_notes_button"))
+        composeRule.onNodeWithTag("featured_book_notes_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("book_detail_back_button").performClick()
         composeRule.waitForIdle()
 
         // Open reader and verify live timer pill appears
-        composeRule.onNodeWithTag("continue_reading_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("shelf_lazy_column")
+            .performScrollToNode(hasTestTag("continue_reading_button"))
+        composeRule.onNodeWithTag("continue_reading_button").performClick()
         composeRule.waitUntil(5000) {
             composeRule.onAllNodesWithTag("reader_timer_pill").fetchSemanticsNodes().isNotEmpty()
         }
@@ -144,14 +151,19 @@ class ExampleRobolectricTest {
         }
 
         // Verify unopened book does NOT appear in "A ler"
-        composeRule.onNodeWithTag("shelf_filter_reading").performScrollTo().performClick()
+        composeRule.onNodeWithTag("shelf_lazy_column")
+            .performScrollToNode(hasTestTag("shelf_filter_reading"))
+        composeRule.onNodeWithTag("shelf_filter_reading").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("shelf_lazy_column")
+            .performScrollToNode(hasText("Nenhum livro em leitura ainda. Abra um livro para ele aparecer aqui."))
         composeRule.onNodeWithText("Nenhum livro em leitura ainda. Abra um livro para ele aparecer aqui.")
-            .performScrollTo()
             .assertIsDisplayed()
 
         // Click Global Time Banner -> opens Tempo (streamlined, no recent sessions)
-        composeRule.onNodeWithTag("global_time_banner").performScrollTo().performClick()
+        composeRule.onNodeWithTag("shelf_lazy_column")
+            .performScrollToNode(hasTestTag("global_time_banner"))
+        composeRule.onNodeWithTag("global_time_banner").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Tempo de Leitura").assertIsDisplayed()
 
@@ -230,9 +242,13 @@ class ExampleRobolectricTest {
         )
 
         composeRule.waitUntil(5000) {
-            composeRule.onAllNodesWithTag("continue_reading_button").fetchSemanticsNodes().isNotEmpty()
+            runCatching {
+                composeRule.onNodeWithTag("shelf_lazy_column")
+                    .performScrollToNode(hasTestTag("continue_reading_button"))
+                true
+            }.getOrDefault(false)
         }
-        composeRule.onNodeWithTag("continue_reading_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("continue_reading_button").performClick()
         composeRule.waitUntil(5000) {
             composeRule.onAllNodesWithTag("reader_notes_list_button").fetchSemanticsNodes().isNotEmpty()
         }
@@ -261,5 +277,75 @@ class ExampleRobolectricTest {
         assertTrue(updated.quotedText.contains("Primeira citação"))
         assertTrue(updated.quotedText.contains("Segunda citação copiada"))
         assertEquals("Nota já existente", updated.personalNote)
+    }
+
+    @Test
+    fun `configure daily reading goal and alarm and per-book target and reader zoom controls`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = CronoLivroDatabase.getInstance(context)
+        val tempBookFile = File(context.filesDir, "goal_zoom_book.txt").apply {
+            writeText("Página 1 de teste.\n\nA leitura constante constrói grandes hábitos.")
+        }
+
+        val bookId = runBlocking {
+            db.bookDao().insertBook(
+                BookEntity(
+                    title = "Livro com Meta",
+                    author = "Autor",
+                    filePath = tempBookFile.absolutePath,
+                    format = "TXT",
+                    coverAccentColor = 0xFFB8532A,
+                    totalPages = 120,
+                    currentPage = 9,
+                    totalReadingSeconds = 300L,
+                    lastReadAtMillis = System.currentTimeMillis()
+                )
+            )
+        }
+
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("goal_alarm_card").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Open daily goal & alarm dialog from Shelf
+        composeRule.onNodeWithTag("goal_alarm_card").performScrollTo().performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("daily_goal_input").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("daily_goal_input").performTextReplacement("35")
+        composeRule.onNodeWithTag("alarm_enabled_switch").performClick()
+        composeRule.onNodeWithTag("save_goal_alarm_button").performClick()
+        composeRule.waitForIdle()
+
+        val prefs = ReadingPreferences(context).getCurrent()
+        assertEquals(35, prefs.dailyPagesGoal)
+        assertTrue(prefs.alarmEnabled)
+
+        // Open Progresso tab and set per-book goal
+        composeRule.onNodeWithTag("nav_tab_progress").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("progress_goal_button_$bookId").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("progress_goal_button_$bookId").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("book_goal_pages_input").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("book_goal_pages_input").performTextReplacement("25")
+        composeRule.onNodeWithTag("save_book_goal_button").performClick()
+        composeRule.waitUntil(5000) {
+            runBlocking { db.bookDao().getBookById(bookId)?.dailyPageGoal == 25 }
+        }
+
+        // Open reader and verify interactive zoom controls work cleanly
+        composeRule.onNodeWithTag("progress_book_item_$bookId").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("reader_zoom_in_button").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reader_zoom_in_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("20pt").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_zoom_out_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("18pt").assertIsDisplayed()
     }
 }

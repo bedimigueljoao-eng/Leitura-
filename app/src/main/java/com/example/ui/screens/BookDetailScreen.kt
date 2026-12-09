@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -64,6 +65,7 @@ import com.example.data.local.BookNoteEntity
 import com.example.data.local.ReadingSessionEntity
 import com.example.ui.components.AddOrEditNoteSheet
 import com.example.ui.components.BookCoverThumbnail
+import com.example.ui.components.BookGoalDialog
 import com.example.ui.components.NoteCard
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.PlayfairDisplayFamily
@@ -82,7 +84,8 @@ fun BookDetailScreen(
     onUpdateCategory: (Long, String) -> Unit,
     onAddNote: (pageNumber: Int, quotedText: String, personalNote: String, color: String) -> Unit,
     onUpdateNote: (noteId: Long, quotedText: String, personalNote: String, color: String) -> Unit,
-    onDeleteNote: (Long) -> Unit
+    onDeleteNote: (Long) -> Unit,
+    onUpdateBookGoal: (Long, Int, Long?) -> Unit = { _, _, _ -> }
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -91,6 +94,7 @@ fun BookDetailScreen(
 
     var showAddNoteSheet by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
+    var showBookGoalDialog by remember { mutableStateOf(false) }
     var noteBeingEdited by remember { mutableStateOf<BookNoteEntity?>(null) }
 
     Scaffold(
@@ -225,6 +229,59 @@ fun BookDetailScreen(
                                     value = "${book.pagesRemainingCount} (${book.progressPercent}%)",
                                     modifier = Modifier.weight(1f)
                                 )
+                            }
+
+                            // Book Reading Goal Strip
+                            val effDaily = book.effectiveDailyPagesGoal()
+                            val estFinish = book.estimatedFinishMillis()
+                            val estDays = book.estimatedDaysToFinish()
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Flag,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Column {
+                                            Text(
+                                                text = if (effDaily > 0) {
+                                                    "Meta: $effDaily págs./dia (~${TimeFormatters.formatHumanDuration(effDaily * book.averageSecondsPerPage)}/dia)"
+                                                } else {
+                                                    "Sem meta definida para este livro"
+                                                },
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
+                                            if (estFinish != null && estDays != null) {
+                                                Text(
+                                                    text = "Previsão de término: ${TimeFormatters.formatDate(estFinish)} ($estDays dias)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                    androidx.compose.material3.TextButton(
+                                        onClick = { showBookGoalDialog = true },
+                                        modifier = Modifier.testTag("detail_book_goal_button")
+                                    ) {
+                                        Text(if (effDaily > 0) "Alterar" else "Definir")
+                                    }
+                                }
                             }
 
                             Button(
@@ -381,6 +438,21 @@ fun BookDetailScreen(
             onConfirm = { newCat ->
                 onUpdateCategory(book.id, newCat)
                 showCategoryDialog = false
+            }
+        )
+    }
+
+    if (showBookGoalDialog && book != null) {
+        BookGoalDialog(
+            book = book,
+            onDismiss = { showBookGoalDialog = false },
+            onSave = { dailyPages, targetFinishMillis ->
+                onUpdateBookGoal(book.id, dailyPages, targetFinishMillis)
+                showBookGoalDialog = false
+                scope.launch {
+                    val msg = if (dailyPages > 0) "Meta do livro guardada!" else "Meta do livro removida."
+                    snackbarHostState.showSnackbar(msg)
+                }
             }
         )
     }

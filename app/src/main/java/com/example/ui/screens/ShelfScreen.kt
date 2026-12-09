@@ -24,10 +24,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
@@ -67,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.BookEntity
+import com.example.data.local.ReadingGoalAndAlarmSettings
 import com.example.ui.components.BookCoverThumbnail
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.PlayfairDisplayFamily
@@ -91,6 +94,10 @@ fun ShelfScreen(
     onOpenBookDetail: (Long) -> Unit,
     onUpdateBookMetadata: (Long, String, String, String) -> Unit,
     onDeleteBook: (BookEntity) -> Unit,
+    todayPagesRead: Int = 0,
+    goalAndAlarmSettings: ReadingGoalAndAlarmSettings = ReadingGoalAndAlarmSettings(),
+    onOpenGoalAndAlarm: () -> Unit = {},
+    onOpenBookGoal: (BookEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedFilter by remember { mutableStateOf(ShelfFilter.ALL) }
@@ -116,7 +123,8 @@ fun ShelfScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 760.dp),
+                .widthIn(max = 760.dp)
+                .testTag("shelf_lazy_column"),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -177,6 +185,15 @@ fun ShelfScreen(
                     booksCount = books.size,
                     completedCount = books.count { it.isCompleted },
                     onClick = onOpenStats
+                )
+            }
+
+            // Daily Goal & Alarm Card
+            item {
+                GoalAndAlarmCard(
+                    todayPagesRead = todayPagesRead,
+                    settings = goalAndAlarmSettings,
+                    onClick = onOpenGoalAndAlarm
                 )
             }
 
@@ -253,6 +270,7 @@ fun ShelfScreen(
                             book = book,
                             onOpenReader = { onOpenReader(book.id) },
                             onOpenDetail = { onOpenBookDetail(book.id) },
+                            onOpenGoal = { onOpenBookGoal(book) },
                             onEdit = { bookToEdit = book },
                             onDelete = { bookToDelete = book }
                         )
@@ -387,6 +405,110 @@ private fun GlobalTimeBanner(
 }
 
 @Composable
+private fun GoalAndAlarmCard(
+    todayPagesRead: Int,
+    settings: ReadingGoalAndAlarmSettings,
+    onClick: () -> Unit
+) {
+    val dailyGoal = settings.dailyPagesGoal
+    val fraction = if (dailyGoal > 0) (todayPagesRead.toFloat() / dailyGoal.toFloat()).coerceIn(0f, 1f) else 0f
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick)
+            .testTag("goal_alarm_card"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+        tonalElevation = 1.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Flag,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (dailyGoal > 0) {
+                            "Meta de hoje: $todayPagesRead / $dailyGoal págs."
+                        } else {
+                            "Definir meta diária"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (settings.alarmEnabled) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Alarm,
+                            contentDescription = null,
+                            tint = if (settings.alarmEnabled) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (settings.alarmEnabled) settings.formattedAlarmTime else "Alarme off",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (settings.alarmEnabled) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (dailyGoal > 0) {
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = MaterialTheme.colorScheme.secondary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun FeaturedBookCard(
     book: BookEntity,
     onContinueClick: () -> Unit,
@@ -482,6 +604,16 @@ private fun FeaturedBookCard(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+                val effDaily = book.effectiveDailyPagesGoal()
+                val estFinish = book.estimatedFinishMillis()
+                if (effDaily > 0 && estFinish != null) {
+                    Text(
+                        text = "Meta: $effDaily págs./dia • Termina em ${TimeFormatters.formatDate(estFinish)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
 
             Row(
@@ -562,6 +694,7 @@ private fun BookLibraryRow(
     book: BookEntity,
     onOpenReader: () -> Unit,
     onOpenDetail: () -> Unit,
+    onOpenGoal: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -631,6 +764,17 @@ private fun BookLibraryRow(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+                val effDaily = book.effectiveDailyPagesGoal()
+                val estFinish = book.estimatedFinishMillis()
+                if (effDaily > 0 && estFinish != null) {
+                    Text(
+                        text = "Meta: $effDaily págs./dia • Previsão ${TimeFormatters.formatDate(estFinish)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Box {
@@ -662,6 +806,14 @@ private fun BookLibraryRow(
                         onClick = {
                             menuExpanded = false
                             onOpenDetail()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Definir meta de leitura") },
+                        leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenGoal()
                         }
                     )
                     DropdownMenuItem(

@@ -20,6 +20,14 @@ class LibraryRepository(
     fun observeWeekReadingSeconds(): Flow<Long> =
         bookDao.observeReadingSecondsSince(TimeFormatters.startOfWeekMillis())
 
+    fun observeTodayPagesRead(): Flow<Int> =
+        kotlinx.coroutines.flow.flow {
+            // Forward mapped flow for today's date
+            bookDao.observeDailyProgress(TimeFormatters.todayDateKey()).collect { progress ->
+                emit(progress?.pagesRead ?: 0)
+            }
+        }
+
     fun observeBookById(bookId: Long): Flow<BookEntity?> = bookDao.observeBookById(bookId)
 
     suspend fun getBookById(bookId: Long): BookEntity? = bookDao.getBookById(bookId)
@@ -45,23 +53,34 @@ class LibraryRepository(
         elapsedSeconds: Long
     ) {
         val now = System.currentTimeMillis()
+        val safeSeconds = elapsedSeconds.coerceAtLeast(0L)
         bookDao.updateReadingProgressAndTime(
             bookId = bookId,
             currentPage = currentPage,
-            addedSeconds = elapsedSeconds.coerceAtLeast(0L),
+            addedSeconds = safeSeconds,
             readAtMillis = now
         )
-        if (elapsedSeconds >= 1L) {
+        if (safeSeconds >= 1L) {
             bookDao.insertSession(
                 ReadingSessionEntity(
                     bookId = bookId,
                     startedAtMillis = sessionStartedAtMillis,
-                    durationSeconds = elapsedSeconds,
+                    durationSeconds = safeSeconds,
                     startPage = sessionStartPage + 1,
                     endPage = currentPage + 1
                 )
             )
+            val key = TimeFormatters.todayDateKey(now)
+            bookDao.ensureDailyProgressRow(key)
+            bookDao.addDailyProgressDelta(key, addedPages = 0, addedSeconds = safeSeconds)
         }
+    }
+
+    suspend fun recordTodayPagesRead(addedPages: Int) {
+        if (addedPages <= 0) return
+        val key = TimeFormatters.todayDateKey()
+        bookDao.ensureDailyProgressRow(key)
+        bookDao.addDailyProgressDelta(key, addedPages = addedPages, addedSeconds = 0L)
     }
 
     suspend fun updateCurrentPage(bookId: Long, currentPage: Int) {
@@ -87,6 +106,14 @@ class LibraryRepository(
 
     suspend fun updateBookCategory(bookId: Long, category: String) {
         bookDao.updateBookCategory(bookId, category.trim().ifBlank { "Geral" })
+    }
+
+    suspend fun updateBookGoal(bookId: Long, dailyPageGoal: Int, targetFinishDateMillis: Long?) {
+        bookDao.updateBookGoal(
+            bookId = bookId,
+            dailyPageGoal = dailyPageGoal.coerceAtLeast(0),
+            targetFinishDateMillis = targetFinishDateMillis
+        )
     }
 
     suspend fun deleteBook(book: BookEntity) {

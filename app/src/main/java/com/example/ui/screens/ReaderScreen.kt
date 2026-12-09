@@ -2,13 +2,17 @@ package com.example.ui.screens
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,8 +46,11 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Badge
@@ -165,6 +172,19 @@ fun ReaderScreen(
     var showBookNotesSheet by remember { mutableStateOf(false) }
     var showAppearanceSheet by remember { mutableStateOf(false) }
     var showPdfTextSheet by remember { mutableStateOf(false) }
+    var isFullscreen by remember { mutableStateOf(false) }
+    var pdfZoomScale by remember { mutableFloatStateOf(1f) }
+    var notifiedDailyGoalReached by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.todayPagesRead, uiState.dailyPagesGoal) {
+        if (uiState.dailyPagesGoal > 0 &&
+            uiState.todayPagesRead >= uiState.dailyPagesGoal &&
+            !notifiedDailyGoalReached
+        ) {
+            notifiedDailyGoalReached = true
+            snackbarHostState.showSnackbar("Parabéns! Atingiu a meta de hoje (${uiState.dailyPagesGoal} págs.)!")
+        }
+    }
 
     Scaffold(
         containerColor = animatedBg,
@@ -245,73 +265,147 @@ fun ReaderScreen(
                     LaunchedEffect(pagerState) {
                         snapshotFlow { pagerState.settledPage }.collect { page ->
                             viewModel.onPageChanged(page)
+                            pdfZoomScale = 1f
                         }
                     }
 
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        ReaderTopBar(
-                            uiState = uiState,
-                            notesCount = notes.size,
-                            inkColor = animatedInk,
-                            bgColor = animatedBg,
-                            onBack = {
-                                viewModel.onAppPausedOrExit()
-                                onNavigateBack()
-                            },
-                            onToggleTimer = { viewModel.toggleManualPause() },
-                            onOpenPdfText = {
-                                viewModel.loadSelectableTextForCurrentPdfPage(pagerState.currentPage)
-                                showPdfTextSheet = true
-                            },
-                            onOpenNotesList = { showBookNotesSheet = true },
-                            onOpenAppearance = { showAppearanceSheet = true }
-                        )
+                    val isPdf = uiState.book?.format == "PDF"
 
-                        // Book Page Content
-                        HorizontalPager(
-                            state = pagerState,
-                            beyondViewportPageCount = 1,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        ) { pageIndex ->
-                            val isPdf = uiState.book?.format == "PDF"
-                            if (isPdf) {
-                                PdfPageView(
-                                    pageIndex = pageIndex,
-                                    renderPage = { idx, width -> viewModel.renderPdfPage(idx, width) }
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val isCompactHeightLandscape = maxHeight < 480.dp && maxWidth > maxHeight
+
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            AnimatedVisibility(visible = !isFullscreen) {
+                                ReaderTopBar(
+                                    uiState = uiState,
+                                    notesCount = notes.size,
+                                    isCompact = isCompactHeightLandscape,
+                                    inkColor = animatedInk,
+                                    bgColor = animatedBg,
+                                    onBack = {
+                                        viewModel.onAppPausedOrExit()
+                                        onNavigateBack()
+                                    },
+                                    onToggleTimer = { viewModel.toggleManualPause() },
+                                    onOpenPdfText = {
+                                        viewModel.loadSelectableTextForCurrentPdfPage(pagerState.currentPage)
+                                        showPdfTextSheet = true
+                                    },
+                                    onOpenNotesList = { showBookNotesSheet = true },
+                                    onOpenAppearance = { showAppearanceSheet = true },
+                                    onToggleFullscreen = { isFullscreen = true }
                                 )
-                            } else {
-                                TextPageView(
-                                    text = viewModel.getTextForPage(pageIndex),
+                            }
+
+                            // Book Page Content
+                            HorizontalPager(
+                                state = pagerState,
+                                beyondViewportPageCount = 1,
+                                userScrollEnabled = !isPdf || pdfZoomScale <= 1.02f,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            ) { pageIndex ->
+                                val isActivePage = pageIndex == pagerState.currentPage
+                                if (isPdf) {
+                                    PdfPageView(
+                                        pageIndex = pageIndex,
+                                        externalScale = if (isActivePage) pdfZoomScale else 1f,
+                                        onScaleChanged = { newScale ->
+                                            if (isActivePage) {
+                                                pdfZoomScale = newScale
+                                            }
+                                        },
+                                        renderPage = { idx, width -> viewModel.renderPdfPage(idx, width) }
+                                    )
+                                } else {
+                                    TextPageView(
+                                        text = viewModel.getTextForPage(pageIndex),
+                                        fontSizeSp = uiState.fontSizeSp,
+                                        isLandscape = isCompactHeightLandscape,
+                                        inkColor = animatedInk,
+                                        onPinchFontDelta = { delta -> viewModel.adjustFontSize(delta) }
+                                    )
+                                }
+                            }
+
+                            // Bottom Control Bar
+                            AnimatedVisibility(visible = !isFullscreen) {
+                                ReaderBottomBar(
+                                    currentPageZeroBased = pagerState.currentPage,
+                                    totalPages = uiState.totalPages,
+                                    isPdf = isPdf,
+                                    pdfZoomScale = pdfZoomScale,
                                     fontSizeSp = uiState.fontSizeSp,
-                                    inkColor = animatedInk
+                                    isCompactLandscape = isCompactHeightLandscape,
+                                    inkColor = animatedInk,
+                                    bgColor = animatedBg,
+                                    onPreviousPage = {
+                                        val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
+                                        scope.launch { pagerState.animateScrollToPage(prev) }
+                                    },
+                                    onNextPage = {
+                                        val next = (pagerState.currentPage + 1).coerceAtMost(uiState.totalPages - 1)
+                                        scope.launch { pagerState.animateScrollToPage(next) }
+                                    },
+                                    onJumpToPage = { target ->
+                                        scope.launch { pagerState.scrollToPage(target) }
+                                    },
+                                    onZoomOut = {
+                                        if (isPdf) {
+                                            pdfZoomScale = (pdfZoomScale - 0.35f).coerceIn(1f, 4f)
+                                        } else {
+                                            viewModel.adjustFontSize(-2)
+                                        }
+                                    },
+                                    onZoomReset = {
+                                        if (isPdf) {
+                                            pdfZoomScale = if (pdfZoomScale > 1.05f) 1f else 1.75f
+                                        } else {
+                                            viewModel.adjustFontSize(18 - uiState.fontSizeSp)
+                                        }
+                                    },
+                                    onZoomIn = {
+                                        if (isPdf) {
+                                            pdfZoomScale = (pdfZoomScale + 0.35f).coerceIn(1f, 4f)
+                                        } else {
+                                            viewModel.adjustFontSize(+2)
+                                        }
+                                    },
+                                    onAddNoteClick = {
+                                        prefillQuoteForNote = ""
+                                        showAddNoteSheet = true
+                                    }
                                 )
                             }
                         }
 
-                        // Bottom Control Bar
-                        ReaderBottomBar(
-                            currentPageZeroBased = pagerState.currentPage,
-                            totalPages = uiState.totalPages,
-                            inkColor = animatedInk,
-                            bgColor = animatedBg,
-                            onPreviousPage = {
-                                val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
-                                scope.launch { pagerState.animateScrollToPage(prev) }
-                            },
-                            onNextPage = {
-                                val next = (pagerState.currentPage + 1).coerceAtMost(uiState.totalPages - 1)
-                                scope.launch { pagerState.animateScrollToPage(next) }
-                            },
-                            onJumpToPage = { target ->
-                                scope.launch { pagerState.scrollToPage(target) }
-                            },
-                            onAddNoteClick = {
-                                prefillQuoteForNote = ""
-                                showAddNoteSheet = true
+                        if (isFullscreen) {
+                            Surface(
+                                shape = CircleShape,
+                                color = bgColorOrDefault(animatedBg).copy(alpha = 0.88f),
+                                tonalElevation = 4.dp,
+                                shadowElevation = 4.dp,
+                                border = BorderStroke(1.dp, animatedInk.copy(alpha = 0.2f)),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .statusBarsPadding()
+                                    .padding(12.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { isFullscreen = false },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("reader_exit_fullscreen_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FullscreenExit,
+                                        contentDescription = "Mostrar controlos de leitura",
+                                        tint = animatedInk
+                                    )
+                                }
                             }
-                        )
+                        }
                     }
 
                     if (showPdfTextSheet) {
@@ -386,9 +480,14 @@ fun ReaderScreen(
                         ReaderAppearanceSheet(
                             currentTheme = uiState.themeMode,
                             fontSizeSp = uiState.fontSizeSp,
+                            pdfZoomScale = pdfZoomScale,
                             isPdf = uiState.book?.format == "PDF",
                             onSelectTheme = { viewModel.setThemeMode(it) },
                             onAdjustFont = { viewModel.adjustFontSize(it) },
+                            onAdjustPdfZoom = { delta ->
+                                pdfZoomScale = (pdfZoomScale + delta).coerceIn(1f, 4f)
+                            },
+                            onResetPdfZoom = { pdfZoomScale = 1f },
                             onDismiss = { showAppearanceSheet = false }
                         )
                     }
@@ -426,18 +525,27 @@ fun ReaderScreen(
     }
 }
 
+private fun bgColorOrDefault(color: Color): Color = color
+
 @Composable
 private fun ReaderTopBar(
     uiState: ReaderUiState,
     notesCount: Int,
+    isCompact: Boolean,
     inkColor: Color,
     bgColor: Color,
     onBack: () -> Unit,
     onToggleTimer: () -> Unit,
     onOpenPdfText: () -> Unit,
     onOpenNotesList: () -> Unit,
-    onOpenAppearance: () -> Unit
+    onOpenAppearance: () -> Unit,
+    onToggleFullscreen: () -> Unit
 ) {
+    val goalSuffix = if (uiState.dailyPagesGoal > 0) {
+        " • Meta: ${uiState.todayPagesRead}/${uiState.dailyPagesGoal}"
+    } else {
+        ""
+    }
     Surface(
         color = bgColor.copy(alpha = 0.96f),
         tonalElevation = 1.dp,
@@ -447,9 +555,9 @@ private fun ReaderTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = if (isCompact) 2.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             IconButton(
                 onClick = onBack,
@@ -473,7 +581,7 @@ private fun ReaderTopBar(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Livro: ${TimeFormatters.formatStopwatch(uiState.liveBookTotalSeconds)} • Geral: ${TimeFormatters.formatStopwatch(uiState.liveGlobalTotalSeconds)}",
+                    text = "Livro: ${TimeFormatters.formatStopwatch(uiState.liveBookTotalSeconds)} • Geral: ${TimeFormatters.formatStopwatch(uiState.liveGlobalTotalSeconds)}$goalSuffix",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 11.sp,
                     color = inkColor.copy(alpha = 0.82f),
@@ -496,9 +604,9 @@ private fun ReaderTopBar(
                     .testTag("reader_timer_pill")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -516,7 +624,7 @@ private fun ReaderTopBar(
                         text = TimeFormatters.formatStopwatch(uiState.currentSessionSeconds),
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         color = if (uiState.isTimerRunning) {
                             MaterialTheme.colorScheme.onSecondaryContainer
                         } else {
@@ -531,7 +639,7 @@ private fun ReaderTopBar(
                         } else {
                             MaterialTheme.colorScheme.onTertiaryContainer
                         },
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
@@ -578,7 +686,20 @@ private fun ReaderTopBar(
             ) {
                 Icon(
                     imageVector = Icons.Default.Tune,
-                    contentDescription = "Aparência da leitura",
+                    contentDescription = "Aparência e zoom da leitura",
+                    tint = inkColor
+                )
+            }
+
+            IconButton(
+                onClick = onToggleFullscreen,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("reader_fullscreen_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Fullscreen,
+                    contentDescription = "Modo ecrã inteiro",
                     tint = inkColor
                 )
             }
@@ -590,26 +711,58 @@ private fun ReaderTopBar(
 private fun TextPageView(
     text: String,
     fontSizeSp: Int,
-    inkColor: Color
+    isLandscape: Boolean,
+    inkColor: Color,
+    onPinchFontDelta: (Int) -> Unit
 ) {
     val scrollState = rememberScrollState()
+    var accumulatedZoom by remember { mutableFloatStateOf(1f) }
+
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressedCount = event.changes.count { it.pressed }
+                        if (pressedCount >= 2) {
+                            val zoomChange = event.calculateZoom()
+                            if (zoomChange != 1f) {
+                                accumulatedZoom *= zoomChange
+                                if (accumulatedZoom >= 1.12f) {
+                                    onPinchFontDelta(2)
+                                    accumulatedZoom = 1f
+                                } else if (accumulatedZoom <= 0.88f) {
+                                    onPinchFontDelta(-2)
+                                    accumulatedZoom = 1f
+                                }
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                    accumulatedZoom = 1f
+                }
+            },
         contentAlignment = Alignment.TopCenter
     ) {
         SelectionContainer(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
-                    .widthIn(max = 700.dp)
+                    .widthIn(max = if (isLandscape) 860.dp else 720.dp)
                     .fillMaxWidth()
                     .verticalScroll(scrollState)
-                    .padding(horizontal = 24.dp, vertical = 20.dp)
+                    .padding(
+                        horizontal = if (isLandscape) 32.dp else 22.dp,
+                        vertical = if (isLandscape) 14.dp else 20.dp
+                    )
             ) {
                 Text(
                     text = text,
                     fontFamily = LoraReaderFamily,
                     fontSize = fontSizeSp.sp,
-                    lineHeight = (fontSizeSp * 1.58f).sp,
+                    lineHeight = (fontSizeSp * 1.56f).sp,
                     color = inkColor
                 )
             }
@@ -620,6 +773,8 @@ private fun TextPageView(
 @Composable
 private fun PdfPageView(
     pageIndex: Int,
+    externalScale: Float,
+    onScaleChanged: (Float) -> Unit,
     renderPage: suspend (Int, Int) -> Bitmap?
 ) {
     var bitmap by remember(pageIndex) { mutableStateOf<Bitmap?>(null) }
@@ -627,48 +782,74 @@ private fun PdfPageView(
     var offsetX by remember(pageIndex) { mutableFloatStateOf(0f) }
     var offsetY by remember(pageIndex) { mutableFloatStateOf(0f) }
 
+    LaunchedEffect(externalScale) {
+        if (kotlin.math.abs(externalScale - scale) > 0.01f) {
+            scale = externalScale.coerceIn(1f, 4f)
+            if (scale <= 1.02f) {
+                offsetX = 0f
+                offsetY = 0f
+            }
+        }
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(pageIndex) {
                 detectTapGestures(
                     onDoubleTap = {
-                        if (scale > 1.1f) {
-                            scale = 1f
-                            offsetX = 0f
-                            offsetY = 0f
-                        } else {
-                            scale = 2f
-                        }
+                        val next = if (scale > 1.15f) 1f else 2.2f
+                        scale = next
+                        offsetX = 0f
+                        offsetY = 0f
+                        onScaleChanged(next)
                     }
                 )
             }
-            .then(
-                if (scale > 1.02f) {
-                    Modifier.pointerInput(pageIndex) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            val newScale = (scale * zoom).coerceIn(1f, 3.5f)
+            .pointerInput(pageIndex) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressedCount = event.changes.count { it.pressed }
+                        val maxOffsetX = ((size.width * (scale - 1f)) / 2f).coerceAtLeast(0f)
+                        val maxOffsetY = ((size.height * (scale - 1f)) / 2f).coerceAtLeast(0f)
+
+                        if (pressedCount >= 2) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val newScale = (scale * zoomChange).coerceIn(1f, 4f)
                             scale = newScale
+                            onScaleChanged(newScale)
                             if (newScale <= 1.02f) {
                                 offsetX = 0f
                                 offsetY = 0f
                             } else {
-                                offsetX += pan.x
-                                offsetY += pan.y
+                                val nextMaxX = ((size.width * (newScale - 1f)) / 2f).coerceAtLeast(0f)
+                                val nextMaxY = ((size.height * (newScale - 1f)) / 2f).coerceAtLeast(0f)
+                                offsetX = (offsetX + panChange.x).coerceIn(-nextMaxX, nextMaxX)
+                                offsetY = (offsetY + panChange.y).coerceIn(-nextMaxY, nextMaxY)
+                            }
+                            event.changes.forEach { it.consume() }
+                        } else if (scale > 1.02f && pressedCount == 1) {
+                            val panChange = event.calculatePan()
+                            if (panChange != androidx.compose.ui.geometry.Offset.Zero) {
+                                offsetX = (offsetX + panChange.x).coerceIn(-maxOffsetX, maxOffsetX)
+                                offsetY = (offsetY + panChange.y).coerceIn(-maxOffsetY, maxOffsetY)
+                                event.changes.forEach { it.consume() }
                             }
                         }
-                    }
-                } else {
-                    Modifier
+                    } while (event.changes.any { it.pressed })
                 }
-            ),
+            },
         contentAlignment = Alignment.Center
     ) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(800)
+        val heightPx = with(density) { maxHeight.roundToPx() }.coerceAtLeast(600)
 
-        LaunchedEffect(pageIndex, widthPx) {
-            bitmap = renderPage(pageIndex, widthPx)
+        LaunchedEffect(pageIndex, widthPx, heightPx) {
+            bitmap = renderPage(pageIndex, maxOf(widthPx, heightPx))
         }
 
         val currentBmp = bitmap
@@ -682,7 +863,7 @@ private fun PdfPageView(
                 filterQuality = FilterQuality.High,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
@@ -698,17 +879,25 @@ private fun PdfPageView(
 private fun ReaderBottomBar(
     currentPageZeroBased: Int,
     totalPages: Int,
+    isPdf: Boolean,
+    pdfZoomScale: Float,
+    fontSizeSp: Int,
+    isCompactLandscape: Boolean,
     inkColor: Color,
     bgColor: Color,
     onPreviousPage: () -> Unit,
     onNextPage: () -> Unit,
     onJumpToPage: (Int) -> Unit,
+    onZoomOut: () -> Unit,
+    onZoomReset: () -> Unit,
+    onZoomIn: () -> Unit,
     onAddNoteClick: () -> Unit
 ) {
     val safeTotal = totalPages.coerceAtLeast(1)
     val pageOneBased = (currentPageZeroBased + 1).coerceIn(1, safeTotal)
     val remaining = (safeTotal - pageOneBased).coerceAtLeast(0)
     val percent = ((pageOneBased.toFloat() / safeTotal.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+    val zoomLabel = if (isPdf) "${(pdfZoomScale * 100f).roundToInt()}%" else "${fontSizeSp}pt"
 
     Surface(
         color = bgColor.copy(alpha = 0.96f),
@@ -719,16 +908,36 @@ private fun ReaderBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(
+                    horizontal = 12.dp,
+                    vertical = if (isCompactLandscape) 4.dp else 8.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 2.dp else 4.dp)
         ) {
-            if (safeTotal > 1) {
-                Slider(
-                    value = currentPageZeroBased.toFloat(),
-                    onValueChange = { onJumpToPage(it.roundToInt()) },
-                    valueRange = 0f..(safeTotal - 1).toFloat(),
-                    modifier = Modifier.fillMaxWidth()
-                )
+            if (!isCompactLandscape) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (safeTotal > 1) {
+                        Slider(
+                            value = currentPageZeroBased.toFloat(),
+                            onValueChange = { onJumpToPage(it.roundToInt()) },
+                            valueRange = 0f..(safeTotal - 1).toFloat(),
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    ReaderZoomPill(
+                        zoomLabel = zoomLabel,
+                        inkColor = inkColor,
+                        onZoomOut = onZoomOut,
+                        onZoomReset = onZoomReset,
+                        onZoomIn = onZoomIn
+                    )
+                }
             }
 
             Row(
@@ -736,7 +945,10 @@ private fun ReaderBottomBar(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
                     IconButton(
                         onClick = onPreviousPage,
                         enabled = currentPageZeroBased > 0,
@@ -752,13 +964,17 @@ private fun ReaderBottomBar(
                         Text(
                             text = "Pág. $pageOneBased / $safeTotal ($percent%)",
                             style = MaterialTheme.typography.labelLarge,
-                            color = inkColor
+                            color = inkColor,
+                            maxLines = 1
                         )
-                        Text(
-                            text = if (remaining == 0) "Livro concluído ($pageOneBased lidas)" else "$pageOneBased lidas • Faltam $remaining págs.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = inkColor.copy(alpha = 0.78f)
-                        )
+                        if (!isCompactLandscape) {
+                            Text(
+                                text = if (remaining == 0) "Concluído ($pageOneBased)" else "Faltam $remaining págs.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = inkColor.copy(alpha = 0.78f),
+                                maxLines = 1
+                            )
+                        }
                     }
                     IconButton(
                         onClick = onNextPage,
@@ -773,21 +989,96 @@ private fun ReaderBottomBar(
                     }
                 }
 
-                FilledTonalButton(
-                    onClick = onAddNoteClick,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .height(46.dp)
-                        .testTag("reader_save_note_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.BookmarkAdd,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Apanhado")
+                    if (isCompactLandscape) {
+                        ReaderZoomPill(
+                            zoomLabel = zoomLabel,
+                            inkColor = inkColor,
+                            onZoomOut = onZoomOut,
+                            onZoomReset = onZoomReset,
+                            onZoomIn = onZoomIn
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = onAddNoteClick,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = if (isCompactLandscape) 12.dp else 14.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("reader_save_note_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BookmarkAdd,
+                            contentDescription = "Guardar apanhado",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        if (!isCompactLandscape) {
+                            Spacer(Modifier.width(6.dp))
+                            Text("Apanhado")
+                        }
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderZoomPill(
+    zoomLabel: String,
+    inkColor: Color,
+    onZoomOut: () -> Unit,
+    onZoomReset: () -> Unit,
+    onZoomIn: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = inkColor.copy(alpha = 0.08f)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            IconButton(
+                onClick = onZoomOut,
+                modifier = Modifier
+                    .size(44.dp)
+                    .testTag("reader_zoom_out_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Remove,
+                    contentDescription = "Diminuir página",
+                    tint = inkColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = zoomLabel,
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = inkColor,
+                modifier = Modifier
+                    .clickable(onClick = onZoomReset)
+                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                    .testTag("reader_zoom_label")
+            )
+            IconButton(
+                onClick = onZoomIn,
+                modifier = Modifier
+                    .size(44.dp)
+                    .testTag("reader_zoom_in_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Aumentar página",
+                    tint = inkColor,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }
@@ -1110,9 +1401,12 @@ private fun BookNotesDrawerSheet(
 private fun ReaderAppearanceSheet(
     currentTheme: ReaderThemeMode,
     fontSizeSp: Int,
+    pdfZoomScale: Float,
     isPdf: Boolean,
     onSelectTheme: (ReaderThemeMode) -> Unit,
     onAdjustFont: (Int) -> Unit,
+    onAdjustPdfZoom: (Float) -> Unit,
+    onResetPdfZoom: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState()
@@ -1127,7 +1421,7 @@ private fun ReaderAppearanceSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("Aparência da leitura", style = MaterialTheme.typography.titleLarge)
+            Text("Aparência e zoom da leitura", style = MaterialTheme.typography.titleLarge)
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Fundo do leitor", style = MaterialTheme.typography.labelLarge)
@@ -1186,8 +1480,29 @@ private fun ReaderAppearanceSheet(
                     }
                 }
             } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Zoom da página (${(pdfZoomScale * 100f).roundToInt()}%)",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { onAdjustPdfZoom(-0.35f) }) {
+                            Text("-")
+                        }
+                        OutlinedButton(onClick = onResetPdfZoom) {
+                            Text("100%")
+                        }
+                        FilledTonalButton(onClick = { onAdjustPdfZoom(+0.35f) }) {
+                            Text("+")
+                        }
+                    }
+                }
                 Text(
-                    text = "Dica: em livros PDF, pode fazer duplo toque ou pinça para ampliar a página.",
+                    text = "Pode ampliar com dois dedos (pinça), fazer duplo toque ou usar os botões - / + na barra inferior.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

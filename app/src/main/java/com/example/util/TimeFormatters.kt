@@ -61,4 +61,29 @@ object TimeFormatters {
         cal.add(Calendar.DAY_OF_YEAR, -6)
         return cal.timeInMillis
     }
+
+    fun todayDateKey(nowMillis: Long = System.currentTimeMillis()): String {
+        val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        return formatter.format(Date(nowMillis))
+    }
+
+    fun daysUntil(targetMillis: Long, nowMillis: Long = System.currentTimeMillis()): Int {
+        val dayMs = 86_400_000L
+        val calNow = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val calTarget = Calendar.getInstance().apply {
+            timeInMillis = targetMillis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val diffDays = ((calTarget.timeInMillis - calNow.timeInMillis) / dayMs).toInt() + 1
+        return diffDays.coerceAtLeast(1)
+    }
 }
